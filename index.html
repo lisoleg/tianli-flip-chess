@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<title>天梨翻翻看</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{
+  background:#101114;
+  font-family:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei","Hiragino Sans GB",system-ui,sans-serif;
+  color:var(--text);
+  display:flex;align-items:center;justify-content:center;
+  overflow:hidden;
+  width:100vw;
+}
+:root{
+  /* 实际值由 JS 按容器精确计算（见 layout()），这里是兜底 */
+  --cw:60px;
+  --ch:52px;
+  --bg:#191a1e;
+  --panel:#232428;
+  --panel-hi:#2c2d32;
+  --cell-a:#63646c;
+  --cell-b:#4a4b52;
+  --cell-bd:#75767e;
+  --road:#8b7f66;   /* 公路：细线（慢行） */
+  --rail:#141519;   /* 铁路：粗黑线（快行） */
+  --gold:#f2c14e;
+  --red-a:#d3564a;
+  --red-b:#9d342d;
+  --blue-a:#4f86e0;
+  --blue-b:#2c56aa;
+  --text:#e9e9ec;
+  --dim:#8d8e96;
+}
+
+/* ══════════ 手机外壳 ══════════ */
+.phone{
+  width:min(100%,460px);height:100%;
+  max-height:100vh;
+  display:flex;flex-direction:column;
+  background:linear-gradient(180deg,#202126 0%,#191a1e 45%,#141518 100%);
+  overflow:hidden;
+  position:relative;
+}
+@media (min-width:520px) and (min-height:720px){
+  .phone{border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.65);border:1px solid #2e2f35}
+}
+
+/* ══════════ 玩家栏 ══════════ */
+.hud{flex:0 0 auto;padding:8px 14px 6px;background:linear-gradient(180deg,rgba(0,0,0,.42),rgba(0,0,0,0))}
+.hud.bottom{background:linear-gradient(0deg,rgba(0,0,0,.5),rgba(0,0,0,0));padding:6px 14px 10px}
+.prow{display:flex;align-items:center;gap:9px}
+
+.avatar{
+  width:40px;height:46px;border-radius:5px;flex:0 0 auto;
+  position:relative;overflow:hidden;
+  background:linear-gradient(165deg,#5b6472,#2c313a);
+  border:1.5px solid #6e7787;
+}
+.avatar::before{ /* 头 */
+  content:'';position:absolute;left:50%;top:20%;transform:translateX(-50%);
+  width:15px;height:15px;border-radius:50%;
+  background:linear-gradient(180deg,#d8c0a8,#b79b81);
+}
+.avatar::after{ /* 肩 */
+  content:'';position:absolute;left:50%;bottom:-7px;transform:translateX(-50%);
+  width:27px;height:20px;border-radius:50% 50% 0 0;
+  background:linear-gradient(180deg,#3c4756,#26303c);
+}
+.avatar.enemy{border-color:#3f6bb0;box-shadow:0 0 8px rgba(60,110,200,.35)}   /* AI · 蓝方 */
+.avatar.me   {border-color:#8a4a44;box-shadow:0 0 8px rgba(180,60,50,.35)}    /* 玩家 · 红方 */
+
+.pmeta{min-width:0;flex:1;overflow:hidden}
+.pname{display:flex;align-items:center;gap:5px;font-size:12.5px;color:#dcdce2;font-weight:600;letter-spacing:.2px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{
+  width:13px;height:15px;flex:0 0 auto;display:inline-block;
+  clip-path:polygon(50% 0,100% 18%,100% 68%,50% 100%,0 68%,0 18%);
+}
+.badge.red{background:linear-gradient(180deg,#e0574a,#a72c25)}
+.badge.blue{background:linear-gradient(180deg,#4f86de,#2a55a8)}
+
+.role{
+  display:inline-block;margin-left:4px;padding:1.5px 5px;border-radius:4px;
+  font-size:9.5px;line-height:1.05;font-weight:700;letter-spacing:.4px;
+  vertical-align:middle;color:#fff;
+}
+.role.ai {background:linear-gradient(180deg,#4f86de,#2a55a8);box-shadow:0 0 4px rgba(80,130,220,.4)}   /* 顶栏 AI */
+.role.me {background:linear-gradient(180deg,#e0574a,#a72c25);box-shadow:0 0 4px rgba(220,90,80,.4)}    /* 底栏 玩家 */
+
+.pmode{text-align:right;flex:0 0 auto;line-height:1.35;white-space:nowrap}
+.mtitle{font-size:11.5px;color:#b9bac2;letter-spacing:.4px}
+.mstep{font-size:12px;color:var(--gold);font-weight:700}
+
+/* ── 存量条：每种棋还剩几颗（灰=未翻明 · 彩色=已翻明 · 暗格=已阵亡） ── */
+.legend{display:flex;gap:1px;margin-top:7px;padding:0 1px;align-items:flex-end}
+.lg{flex:1 1 0;display:flex;flex-direction:column;align-items:center;gap:3px}
+.lg .c{font-size:10.5px;line-height:1;color:#b6b7bf;font-weight:600}
+.lg .stack{display:flex;flex-direction:column-reverse;gap:2px;min-height:19px}
+.lg .seg{
+  width:7px;height:5px;border-radius:2px;
+  background:linear-gradient(180deg,#9a9ba3,#77787f);          /* 仍在盘上·未翻明 */
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);
+}
+.lg .seg.rev.R{background:linear-gradient(180deg,#e0574a,#a72c25)}   /* 已翻明·红 */
+.lg .seg.rev.B{background:linear-gradient(180deg,#4f86de,#2a55a8)}   /* 已翻明·蓝 */
+.lg .seg.dead{background:#2a2b30;box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}  /* 已阵亡 */
+.lg.dim .c{color:#5f6068}
+.lg.dim .seg.dead{background:#232428}
+
+/* ══════════ 棋盘 ══════════ */
+.boardwrap{
+  flex:1 1 auto;min-height:0;
+  position:relative;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:2px 8px;
+}
+.stage{
+  position:relative;display:block;
+  padding:9px;border-radius:16px;
+  background:linear-gradient(160deg,#f0e8d5 0%,#e3d9c0 52%,#d4c8aa 100%);
+  box-shadow:0 12px 34px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.55),inset 0 2px 10px rgba(120,100,60,.2);
+}
+.boardbox{position:relative}
+
+.board{
+  position:relative;z-index:1;
+  display:grid;
+  grid-template-columns:repeat(5,var(--cw));
+  grid-template-rows:repeat(12,var(--ch));
+}
+.roads{
+  position:absolute;inset:0;z-index:0;
+  width:100%;height:100%;
+  pointer-events:none;
+}
+.roads line{vector-effect:non-scaling-stroke;stroke-linecap:round}
+.roads line.rd{stroke:var(--road);stroke-width:2.2;opacity:.72}
+.roads line.rl{stroke:var(--rail);stroke-width:11;opacity:.97}
+
+/* ── 单格 ── */
+.cell{position:relative;cursor:pointer}
+.cell::before{ /* 方块本体 */
+  content:'';position:absolute;inset:13%;
+  border-radius:6px;
+  background:linear-gradient(158deg,var(--cell-a),var(--cell-b));
+  border:1px solid var(--cell-bd);
+  box-shadow:0 2px 3px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08);
+  transition:transform .12s,box-shadow .12s;
+}
+.cell:active::before{transform:scale(.94)}
+.cell.camp::before{
+  border-radius:50%;inset:16%;
+  background:radial-gradient(circle at 50% 36%,rgba(78,79,86,.95),rgba(30,31,36,.98));
+  border:2px solid #9b9ca4;
+  box-shadow:inset 0 0 9px rgba(0,0,0,.75),0 2px 4px rgba(0,0,0,.55);
+}
+.cell.empty::before{
+  background:linear-gradient(158deg,#3a3b41,#303137);
+  border-color:#4a4b52;
+}
+
+/* 暗子问号 */
+.cell .q{
+  position:absolute;inset:0;z-index:2;
+  display:flex;align-items:center;justify-content:center;
+  font-size:calc(var(--cw) * .56);font-weight:700;color:#a9aab2;
+  text-shadow:0 1px 2px rgba(0,0,0,.7);
+}
+/* 已翻棋子 */
+.cell .p{
+  position:absolute;inset:8%;z-index:2;
+  border-radius:5px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:calc(var(--cw) * .41);font-weight:800;color:#fff;
+  letter-spacing:-.5px;line-height:1;
+  text-shadow:0 1px 2px rgba(0,0,0,.45);
+}
+.cell .p.red{background:linear-gradient(170deg,var(--red-a),var(--red-b));box-shadow:0 2px 4px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.28)}
+.cell .p.blue{background:linear-gradient(170deg,var(--blue-a),var(--blue-b));box-shadow:0 2px 4px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.28)}
+.cell.camp .p{inset:10%;border-radius:50%}
+
+/* 选中 / 落点 / 可翻 */
+.cell.sel::before{
+  border-color:var(--gold);
+  box-shadow:0 0 0 2.5px var(--gold),0 0 14px rgba(242,193,78,.55),inset 0 1px 0 rgba(255,255,255,.1);
+}
+.cell.dest::after{
+  content:'';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:32%;height:32%;border-radius:50%;z-index:3;
+  background:rgba(122,232,150,.85);
+  box-shadow:0 0 9px rgba(122,232,150,.9);
+  animation:pulse 1.1s ease-in-out infinite;
+}
+.cell.dest.camp::after{border-radius:50%}
+.cell.capture::after{
+  content:'';position:absolute;inset:13%;border-radius:6px;z-index:3;
+  border:2.5px dashed #ff5b4a;
+  box-shadow:0 0 12px rgba(255,90,74,.7);
+  animation:pulse 1.1s ease-in-out infinite;
+}
+.cell.hint::before{border-color:rgba(242,193,78,.5)}
+.cell.hint::after{
+  content:'';position:absolute;inset:6%;border-radius:5px;z-index:3;
+  border:1.5px dashed rgba(242,193,78,.45);
+  animation:pulse 1.6s ease-in-out infinite;
+}
+/* 最近一手的落点/翻点：醒目金框 + 棋子描边（常驻到下一步） */
+.cell.last::before{background:rgba(255,193,78,.18)}
+.cell.last::after{
+  content:'';position:absolute;inset:2%;border-radius:6px;z-index:3;pointer-events:none;
+  border:2.5px solid #ffd35a;
+  box-shadow:0 0 14px rgba(255,193,78,.85),inset 0 0 10px rgba(255,193,78,.35);
+  animation:lastflash .9s ease-out;
+}
+.cell.last .p{box-shadow:0 0 0 2px #ffd35a,0 0 12px rgba(255,193,78,.7)}
+.cell.lastsrc::before{background:rgba(255,193,78,.10)}
+.cell.lastsrc::after{
+  content:'';position:absolute;inset:8%;border-radius:6px;z-index:3;pointer-events:none;
+  border:2px dashed rgba(255,193,78,.55);
+}
+@keyframes lastflash{0%{opacity:1;transform:scale(1.07)}100%{opacity:.92;transform:scale(1)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes pop{0%{transform:scale(.45);opacity:0}70%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
+.cell .p.pop{animation:pop .22s cubic-bezier(.34,1.56,.64,1)}
+
+/* ══════════ 提示条 / 结算 ══════════ */
+.toast{
+  position:absolute;left:50%;bottom:6px;transform:translateX(-50%) translateY(6px);
+  z-index:9;pointer-events:none;
+  padding:5px 12px;border-radius:20px;
+  background:rgba(12,13,16,.88);
+  border:1px solid rgba(255,255,255,.12);
+  font-size:11.5px;color:#d7d8de;white-space:nowrap;
+  opacity:0;transition:opacity .22s,transform .22s;
+  max-width:92%;overflow:hidden;text-overflow:ellipsis;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ══════════ 动作记录条（常驻 · 不自动消失） ══════════ */
+
+/* ══════════ AI 思路面板（蓝方逐步理由 · 常驻） ══════════ */
+.reasonlog{
+  position:relative;
+  flex:0 0 auto;
+  margin:7px 8px 2px;
+  padding:5px 9px 6px;border-radius:8px;text-align:left;
+  background:rgba(14,20,32,.86);border:1px solid rgba(90,140,220,.42);
+  font-size:10.5px;line-height:1.45;color:#cdd9ef;
+  display:none;max-height:88px;overflow:auto;
+  box-shadow:0 3px 12px rgba(0,0,0,.4);
+}
+.reasonlog.show{display:block}
+.reasonlog .rt{color:#7fb0ff;font-weight:700;font-size:10.5px;letter-spacing:.3px}
+.reasonlog .rc{color:#9ff0b4;font-weight:600}
+.reasonlog .rl{color:#ffd35a;font-weight:700}
+.reasonlog .ralt{color:#98a2b6}
+
+.overlay{
+  position:absolute;inset:0;z-index:20;
+  display:none;align-items:center;justify-content:center;
+  background:rgba(8,9,12,.78);backdrop-filter:blur(3px);
+}
+.overlay.show{display:flex}
+.ovcard{
+  min-width:210px;padding:22px 26px;border-radius:14px;text-align:center;
+  background:linear-gradient(170deg,#2c2d33,#1d1e22);
+  border:1px solid #3d3e45;box-shadow:0 16px 40px rgba(0,0,0,.7);
+  animation:pop .28s cubic-bezier(.34,1.56,.64,1);
+}
+.ovtitle{font-size:22px;font-weight:800;letter-spacing:2px;margin-bottom:6px}
+.ovtitle.win{color:#5fdc82;text-shadow:0 0 16px rgba(95,220,130,.5)}
+.ovtitle.lose{color:#ff6b58;text-shadow:0 0 16px rgba(255,107,88,.5)}
+.ovtitle.draw{color:#c9cad2}
+.ovsub{font-size:12px;color:var(--dim);margin-bottom:16px}
+.ovbtns{display:flex;gap:8px;justify-content:center}
+.btn{
+  border:1px solid #45464e;background:linear-gradient(180deg,#3a3b42,#2a2b31);
+  color:#dfe0e6;font-size:12px;padding:7px 16px;border-radius:8px;cursor:pointer;
+  font-family:inherit;transition:transform .12s,border-color .12s;
+}
+.btn:hover{border-color:#5d5e68;transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn.accent{background:linear-gradient(180deg,#c98a2e,#a56c1c);border-color:#d99b3a;color:#fff;font-weight:600}
+.btn.big{font-size:16px;padding:12px 34px;border-radius:10px;letter-spacing:2px}
+
+/* ══════════ 底部工具条 ══════════ */
+.pactions{display:flex;gap:6px;flex:0 0 auto}
+.pactions .btn{padding:6px 10px;font-size:11.5px}
+.btn.icon{padding:6px 9px;font-size:13px;line-height:1}
+</style>
+</head>
+<body>
+<div class="phone">
+
+  <!-- ─────── 顶部：AI（蓝方） ─────── -->
+  <header class="hud">
+    <div class="prow">
+      <div class="avatar enemy"></div>
+      <div class="pmeta">
+        <div class="pname"><i class="badge blue"></i><span id="enemyName">Ph3259462</span><span class="role ai">AI</span></div>
+      </div>
+      <div class="pmode">
+        <div class="mtitle" id="modeTitle">翻翻棋-初级</div>
+        <div class="mstep" id="stepText">第 1 步</div>
+      </div>
+    </div>
+    <div class="legend" id="legendTop"></div>
+  </header>
+
+  <!-- ─────── 棋盘 ─────── -->
+  <div class="boardwrap">
+    <div class="stage">
+      <div class="boardbox">
+        <svg class="roads" id="roads" viewBox="0 0 5 12" preserveAspectRatio="none"></svg>
+        <div class="board" id="board"></div>
+      </div>
+    </div>
+    <div class="reasonlog" id="reasonLog"></div>
+    <div class="toast" id="toast"></div>
+    <div class="overlay" id="overlay">
+      <div class="ovcard">
+        <div class="ovtitle" id="ovTitle">胜</div>
+        <div class="ovsub" id="ovSub"></div>
+        <div class="ovbtns">
+          <button class="btn accent" id="btnAgain">再来一局</button>
+        </div>
+      </div>
+    </div>
+    <div class="overlay" id="startOverlay">
+      <div class="ovcard">
+        <div class="ovtitle" style="color:#e8b64c;text-shadow:0 0 16px rgba(232,182,76,.55)">天梨翻翻看</div>
+        <div class="ovsub">混排暗棋 · 连续两次同色定色 · 三雷清完扛旗胜</div>
+        <div class="ovbtns">
+          <button class="btn accent big" id="btnStart">开始游戏</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─────── 底部：玩家（红方） ─────── -->
+  <footer class="hud bottom">
+    <div class="prow">
+      <div class="avatar me"></div>
+      <div class="pmeta">
+        <div class="pname"><i class="badge red"></i><span>Ph3073616</span><span class="role me">玩家</span></div>
+      </div>
+      <div class="pactions">
+        <button class="btn icon" id="btnSound" title="音效开关">&#128266;</button>
+        <button class="btn icon" id="btnNew" title="重开一局">&#8635;</button>
+        <button class="btn" id="btnLevel" title="切换难度">初级</button>
+        <button class="btn accent" id="btnThink" title="显示/隐藏 AI 思路">思路</button>
+        <button class="btn" id="btnWatch" title="双 AI 自动对战">观战</button>
+      </div>
+    </div>
+    <div class="legend" id="legendBot"></div>
+  </footer>
+
+</div>
+
+<script src="tl_engine.js"></script>
+<script>
+(function () {
+'use strict';
+const TL = window.TL;
+const {
+  demoLayout, newState, initialSetup, legalActions, applyAction, endOfTurn,
+  mulberry32, HeuristicAI, K, unK, isCamp, isRail, isMovable,
+  RANK_ORDER, SHORT, PIECE_MAX, SIDE_CN, BOMB, MINE, FLAG, ENGINEER,
+} = TL;
+
+const $ = id => document.getElementById(id);
+const boardEl = $('board'), roadsEl = $('roads'), toastEl = $('toast');
+
+/* ══════════════ 状态 ══════════════ */
+const G = {
+  st: null,
+  rng: null,
+  human: 'R',
+  aiSide: 'B',
+  ai: null,
+  aiRed: null,      // 观战时红方 AI（评估视角与当前方一致）
+  sel: null,
+  dests: Map,       // placeholder, replaced below
+  busy: false,
+  watch: false,
+  level: 1,         // 0 初级 / 1 中级 / 2 高级
+  seed: 42,
+  lastKey: null,
+  lastSrc: null,
+  popKey: null,
+  mute: false,      // 音效开关
+  think: true,      // AI 思路面板开关
+};
+G.dests = new Map();   // dst -> action
+
+const LEVELS = [
+  { name: '初级', temp: 70 },
+  { name: '中级', temp: 26 },
+  { name: '高级', temp: 6 },
+];
+
+/* ══════════════ 精确布局（不依赖 vw，避免不同环境偏差） ══════════════ */
+function layout() {
+  const wrap = document.querySelector('.boardwrap');
+  const hudT = document.querySelector('.hud').offsetHeight;
+  const hudB = document.querySelector('.hud.bottom').offsetHeight;
+  const availW = wrap.clientWidth - 36;
+  const availH = window.innerHeight - hudT - hudB - 28;
+  const cw = Math.max(24, Math.min(availW / 5, 72, availH / 13.4));
+  const root = document.documentElement.style;
+  root.setProperty('--cw', cw.toFixed(2) + 'px');
+  root.setProperty('--ch', (cw * 0.86).toFixed(2) + 'px');
+}
+
+/* ══════════════ 工具 ══════════════ */
+let toastTimer = null;
+function toast(msg, sticky) {
+  if (!msg) return;
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  if (!sticky) toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+}
+
+function countAlive(side, rank) {
+  let n = 0;
+  for (const p of G.st.cellPiece.values()) if (p && p.side === side && p.rank === rank) n++;
+  return n;
+}
+
+/* ══════════════ 音效（Web Audio 合成，零外部文件） ══════════════ */
+const SFX = (() => {
+  let ac = null;
+  const on = () => !G.mute;
+  function ctx() {
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { ac = new AC(); } catch (e) { return null; }
+    }
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  function tone(f0, f1, dur, type, gain, when) {
+    const c = ctx(); if (!c) return;
+    const t = c.currentTime + (when || 0);
+    const o = c.createOscillator(), g = c.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(c.destination);
+    o.start(t); o.stop(t + dur + 0.03);
+  }
+  function hit(dur, gain, when) {
+    const c = ctx(); if (!c) return;
+    const t = c.currentTime + (when || 0);
+    const n = Math.max(1, Math.floor(c.sampleRate * dur));
+    const buf = c.createBuffer(1, n, c.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.4);
+    const s = c.createBufferSource(); s.buffer = buf;
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 2400;
+    const g = c.createGain(); g.gain.value = gain;
+    s.connect(f); f.connect(g); g.connect(c.destination);
+    s.start(t);
+  }
+  return {
+    unlock() { ctx(); },
+    reveal() { if (on()) tone(700, 1220, 0.13, 'triangle', 0.16); },                 // 翻棋：清脆上滑
+    move()   { if (on()) tone(320, 235, 0.09, 'sine', 0.10); },                     // 走子：轻点
+    capture(){ if (on()) { hit(0.24, 0.26); tone(190, 62, 0.22, 'square', 0.15); } }, // 吃子：撞击 + 闷响
+    flag()   { if (on()) [523, 659, 784, 1046].forEach((f, i) => tone(f, f, 0.18, 'triangle', 0.16, i * 0.09)); },
+    win()    { if (on()) [523, 659, 784, 1046].forEach((f, i) => tone(f, f, 0.2, 'sine', 0.16, i * 0.11)); },
+    lose()   { if (on()) [440, 349, 262].forEach((f, i) => tone(f, f, 0.26, 'sine', 0.14, i * 0.13)); },
+  };
+})();
+
+/* ══════════════ 建棋盘 DOM ══════════════ */
+const cellEls = new Map();
+function buildBoard() {
+  boardEl.innerHTML = '';
+  cellEls.clear();
+  // 显示时垂直翻转：红方（人类）在下半场（引擎 y=0..5 → 屏幕下行）
+  for (let ry = 11; ry >= 0; ry--) {
+    for (let x = 0; x < 5; x++) {
+      const key = K(x, ry);
+      const d = document.createElement('div');
+      d.className = 'cell';
+      d.dataset.k = key;
+      d.addEventListener('click', () => onCellClick(key));
+      boardEl.appendChild(d);
+      cellEls.set(key, d);
+    }
+  }
+  drawRoads();
+}
+
+function drawRoads() {
+  const L = G.st.board;
+  let svg = '';
+  const seen = new Set();
+  const rawRails = L.rawRails;  // 原始 layout.rails（含行营处的视觉贯通）
+  for (const [a, from] of L.roads) {
+    for (const b of from) {
+      const id = a < b ? a + '|' + b : b + '|' + a;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const onRail = rawRails ? rawRails.has(id) : (L.rails.get(a) && L.rails.get(a).has(b));
+      const [ax, ay] = unK(a), [bx, by] = unK(b);
+      svg += '<line class="' + (onRail ? 'rl' : 'rd') + '" x1="' + (ax + .5) + '" y1="' + (11 - ay + .5) +
+             '" x2="' + (bx + .5) + '" y2="' + (11 - by + .5) + '"/>';
+    }
+  }
+  roadsEl.innerHTML = svg;
+}
+
+/* ══════════════ 存量条（每种棋剩几颗 · 灰色未翻明 / 彩色已翻明 / 暗格阵亡） ══════════════ */
+function buildLegend(el, side) {
+  const inv = TL.pieceInventory(G.st, side);
+  el.innerHTML = inv.map(r => {
+    let segs = '';
+    // column-reverse 渲染：下标 0 贴底。先画存活（灰），已翻明的排在底部用彩色，阵亡的排在最上
+    for (let i = 0; i < r.total; i++) {
+      const cls = i < r.alive
+        ? 'seg' + (i < r.revealed ? ' rev ' + side : '')
+        : 'seg dead';
+      segs += '<i class="' + cls + '"></i>';
+    }
+    return '<div class="lg' + (r.alive === 0 ? ' dim' : '') + '" title="' + r.rank +
+           '：在盘 ' + r.alive + '/' + r.total + '，已翻明 ' + r.revealed + '，阵亡 ' +
+           (r.total - r.alive) + '">' +
+           '<i class="stack">' + segs + '</i>' +
+           '<span class="c">' + SHORT[r.rank] + '</span></div>';
+  }).join('');
+}
+
+/* ══════════════ 渲染 ══════════════ */
+function render() {
+  const st = G.st;
+
+  // 人类回合才显示可操作提示
+  const interactive = !G.busy && !st.winner && !st.draw && st.currentSide === G.human
+                      && !(G.watch);
+  const acts = interactive ? legalActions(st, st.currentSide) : [];
+  const canReveal = new Set(acts.filter(a => a.kind === 'reveal').map(a => a.target));
+
+  for (const [key, el] of cellEls) {
+    const piece = st.cellPiece.get(key);
+    const rev = st.cellRevealed.get(key);
+    let cls = 'cell';
+    if (isCamp(st.board, key)) cls += ' camp';
+    if (!piece && !isCamp(st.board, key)) cls += ' empty';
+
+    let inner = '';
+    if (piece) {
+      // 定色阶段的"探色"子：永久翻明（定色瞬间的明子分布 = 双方初始信息库）
+      const shown = rev || (st.phase === 'SETUP' && st.setupFlipped.has(key));
+      if (shown) {
+        const pop = (key === G.popKey) ? ' pop' : '';
+        inner = '<div class="p ' + (piece.side === 'R' ? 'red' : 'blue') + pop + '">' +
+                SHORT[piece.rank] + '</div>';
+      } else {
+        inner = '<div class="q">?</div>';
+      }
+    }
+
+    if (key === G.sel) cls += ' sel';
+    else if (G.dests.has(key)) {
+      const a = G.dests.get(key);
+      const tgt = st.cellPiece.get(key);
+      cls += (tgt && tgt.side !== st.currentSide) ? ' capture' : ' dest';
+    } else if (canReveal.has(key)) cls += ' hint';
+    if (key === G.lastKey) cls += ' last';
+    if (key === G.lastSrc) cls += ' lastsrc';
+
+    el.className = cls;
+    el.innerHTML = inner;
+  }
+
+  // HUD
+  $('stepText').textContent = '第 ' + (st.history.length + 1) + ' 步';
+  buildLegend($('legendTop'), 'B');
+  buildLegend($('legendBot'), 'R');
+}
+
+
+/* ══════════════ AI 思路面板：把蓝方的决策理由翻成人话 ══════════════ */
+/* rc 结构（引擎 HeuristicAI.lastChoice）：
+ *  { phase, side, depth, desc, label, detail, margin, alts:[{desc,label,gap}], jitter } */
+function renderReason(rc, side) {
+  const el = $('reasonLog');
+  if (!rc || !G.think) { el.classList.remove('show'); return; }
+  const who = SIDE_CN[side || rc.side] + '方';
+  const head = rc.phase === 'SETUP' ? '定色期 · 期望最优' : ('搜索 ' + rc.depth + ' 层');
+  let html = '<span class="rt">' + who + '思路</span> · ' + head + '<br>' +
+             '选 <span class="rc">' + rc.desc + '</span> · <span class="rl">' + rc.label + '</span>：' + rc.detail;
+  if (rc.margin !== null && rc.margin !== undefined && rc.alts && rc.alts.length) {
+    const a0 = rc.alts[0];
+    if (rc.margin <= 0) html += '<br><span class="ralt">次优「' + a0.desc + '」(' + a0.label + ') 分值接近（含难度抖动）</span>';
+    else html += '<br><span class="ralt">领先次优「' + a0.desc + '」(' + a0.label + ') ' + rc.margin + ' 分</span>';
+  }
+  if (rc.alts && rc.alts.length > 1) {
+    html += '<br><span class="ralt">备选：' + rc.alts.slice(1).map(x => x.desc + '·' + x.label).join('；') + '</span>';
+  }
+  el.innerHTML = html;
+  el.classList.add('show');
+}
+
+function doAction(a, reason) {
+  const st = G.st;
+  const side = st.currentSide;
+  const before = st.phase;
+  // 落子前快照：进攻方与防守方（暗子也有实体，动作后才知道结果）
+  const atkP = a.kind === 'move' ? st.cellPiece.get(a.src) : null;
+  const tgtP = a.kind === 'move' ? st.cellPiece.get(a.dst) : null;
+  const r = applyAction(st, side, a);
+  if (!r.ok) { toast('非法动作：' + r.msg); return false; }
+  st.msg = r.msg;
+  G.lastKey = (a.kind === 'reveal') ? a.target : a.dst;
+  G.lastSrc = (a.kind === 'move') ? a.src : null;
+  G.popKey = (a.kind === 'reveal') ? a.target : null;
+  // ── 音效：翻棋 / 吃子 / 走子 / 扛旗 ──
+  if (r.msg === 'reveal' || r.msg === '探色') SFX.reveal();
+  else if (r.msg === 'A' || r.msg === 'D' || r.msg === 'X') SFX.capture();
+  else if (r.msg === '扛旗胜') SFX.flag();
+  else SFX.move();
+  if (side === G.aiSide && reason) renderReason(reason, side);   // 蓝方逐步理由
+  G.sel = null; G.dests.clear();
+  render();
+  if (st.winner || st.draw) { finish(); return true; }
+  endOfTurn(st);
+  render();
+  if (st.winner || st.draw) { finish(); return true; }
+  // 人类走完 → 触发 AI 回合（bug 修复：此前 AI 永远不被唤起）
+  if (!G.noAI) maybeAI();
+  return true;
+}
+
+/* 结束原因文案 */
+function endReasonText(st) {
+  if (st.draw) {
+    const lim = st.DRAW_STREAK_LIMIT;
+    if (lim && st.noCaptureStreak >= lim) return '连续 ' + st.noCaptureStreak + ' 步无吃子';
+    return '双方子力相当，判和';
+  }
+  if (st.winReason === 'flag') return '清雷后扛旗成功';
+  if (st.winReason === 'strength') return '双方均已无工兵/炸弹 · 按子力总和判胜';
+  if (st.winReason === 'nomove') return '对方无子可动';
+  return '';
+}
+
+function finish() {
+  const st = G.st;
+  const ov = $('overlay'), t = $('ovTitle'), sub = $('ovSub');
+  const why = endReasonText(st);
+  const tail = why ? why + ' · 共 ' + st.history.length + ' 步' : '共 ' + st.history.length + ' 步';
+  if (st.draw) {
+    t.textContent = '和棋'; t.className = 'ovtitle draw';
+    SFX.lose();
+  } else if (st.winner === G.human && !G.watch) {
+    t.textContent = '你赢了'; t.className = 'ovtitle win';
+    SFX.win();
+  } else if (G.watch) {
+    t.textContent = SIDE_CN[st.winner] + '方胜'; t.className = 'ovtitle win';
+    SFX.win();
+  } else {
+    t.textContent = '你输了'; t.className = 'ovtitle lose';
+    SFX.lose();
+  }
+  sub.textContent = tail;
+  ov.classList.add('show');
+}
+
+/* ══════════════ 点击 ══════════════ */
+function onCellClick(key) {
+  const st = G.st;
+  if (G.busy || st.winner || st.draw) return;
+  if (G.watch) return;
+  if (st.currentSide !== G.human) { toast('轮到对手了'); return; }
+
+  const acts = legalActions(st, st.currentSide);
+
+  /* 已选中的子 → 尝试走 */
+  if (G.sel && G.dests.has(key)) { doAction(G.dests.get(key)); return; }
+
+  /* 点自己明子 → 选中 */
+  const piece = st.cellPiece.get(key);
+  if (st.phase === 'PLAY' && piece && piece.side === st.currentSide
+      && st.cellRevealed.get(key) && isMovable(piece)) {
+    const m = new Map();
+    for (const a of acts) if (a.kind === 'move' && a.src === key) m.set(a.dst, a);
+    if (m.size) {
+      G.sel = key; G.dests = m; render();
+      toast('选中 ' + SIDE_CN[piece.side] + SHORT[piece.rank] + ' · 可走 ' + m.size + ' 处');
+      return;
+    }
+  }
+
+  /* 点暗子 → 翻 */
+  const rv = acts.find(a => a.kind === 'reveal' && a.target === key);
+  if (rv) { doAction(rv); return; }
+
+  /* 点已翻明但不可走 / 点空 → 取消 */
+  if (G.sel) { G.sel = null; G.dests.clear(); render(); return; }
+  if (piece && st.cellRevealed.get(key)) {
+    toast(SIDE_CN[piece.side] + SHORT[piece.rank] + (isMovable(piece) ? ' · 当前不能走' : ' · 不可移动'));
+  } else if (!piece) {
+    toast('空格');
+  } else {
+    toast('该格已翻过');
+  }
+}
+
+/* ══════════════ AI ══════════════ */
+function maybeAI() {
+  const st = G.st;
+  if (G.noAI) return;
+  if (st.winner || st.draw) return;
+  if (st.currentSide === G.human && !G.watch) return;
+
+  G.busy = true; render();
+  // 用户要求：AI 落子 / 观战每步停留 2 秒（?selfplay 自测模式缩到 60ms 提速）
+  const delay = QS_HAS_SELFPLAY ? 60 : 2000;
+  setTimeout(() => {
+    const st2 = G.st;
+    if (st2.winner || st2.draw) { G.busy = false; render(); return; }
+    // 观战时红方也要有对位的 AI（否则评估视角会与当前方不一致）
+    const who = (G.watch && st2.currentSide === 'R') ? G.aiRed : G.ai;
+    const a = who.choose(st2);
+    const rc = who.lastChoice;
+    if (!a) { G.busy = false; st2.winner = st2.currentSide === 'R' ? 'B' : 'R'; finish(); return; }
+    G.busy = false;
+    doAction(a, rc);
+    if (!G.st.winner && !G.st.draw) maybeAI();
+  }, delay);
+}
+
+/* ══════════════ 开局 ══════════════ */
+function newGame(seed, skipAI) {
+  layout();
+  G.seed = (seed === undefined) ? (Math.random() * 1e9 | 0) : seed;
+  G.rng = mulberry32(G.seed);
+  G.st = newState(demoLayout());
+  initialSetup(G.st, G.rng);
+  const temp = LEVELS[G.level].temp;
+  G.ai = new HeuristicAI('B', mulberry32(G.seed * 7 + 13), G.watch ? 26 : temp);
+  G.aiRed = new HeuristicAI('R', mulberry32(G.seed * 7 + 29), G.watch ? 26 : temp);
+  G.sel = null; G.dests.clear();
+  G.lastKey = null; G.lastSrc = null; G.popKey = null; G.busy = false;
+  $('reasonLog').classList.remove('show');
+  $('overlay').classList.remove('show');
+  $('modeTitle').textContent = '翻翻棋-' + LEVELS[G.level].name;
+  buildBoard(); render();
+  if (!skipAI) {
+    toast('定色阶段：轮流翻任意暗子，连续两次同色即定色');
+    maybeAI();
+  }
+}
+
+/* ══════════════ 事件 ══════════════ */
+$('btnSound').addEventListener('click', () => {
+  G.mute = !G.mute;
+  $('btnSound').textContent = G.mute ? '\u{1F507}' : '\u{1F50A}';
+  $('btnSound').classList.toggle('accent', !G.mute);
+  if (!G.mute) { SFX.unlock(); SFX.move(); }
+  toast(G.mute ? '音效已关闭' : '音效已开启');
+});
+$('btnNew').addEventListener('click', () => newGame());
+$('btnAgain').addEventListener('click', () => newGame());
+$('btnLevel').addEventListener('click', () => {
+  G.level = (G.level + 1) % LEVELS.length;
+  $('btnLevel').textContent = LEVELS[G.level].name;
+  $('modeTitle').textContent = '翻翻棋-' + LEVELS[G.level].name;
+  G.ai.temperature = LEVELS[G.level].temp;
+  toast('难度：' + LEVELS[G.level].name);
+});
+$('btnWatch').addEventListener('click', () => {
+  G.watch = !G.watch;
+  $('btnWatch').textContent = G.watch ? '停观战' : '观战';
+  $('btnWatch').classList.toggle('accent', G.watch);
+  if (G.watch) {
+    G.ai = new HeuristicAI('B', mulberry32(G.seed * 7 + 13), 26);
+    G.aiRed = new HeuristicAI('R', mulberry32(G.seed * 7 + 29), 26);
+    G.human = 'R';
+    toast('观战模式：双 AI 自动对战');
+  } else {
+    toast('回到对局模式');
+  }
+  render();
+  if (!G.st.winner && !G.st.draw && !G.busy) maybeAI();
+});
+
+$('btnThink').addEventListener('click', () => {
+  G.think = !G.think;
+  $('btnThink').classList.toggle('accent', G.think);
+  if (!G.think) $('reasonLog').classList.remove('show');
+  else if (G.ai && G.ai.lastChoice) renderReason(G.ai.lastChoice, G.aiSide);
+  toast(G.think ? 'AI 思路已开启' : 'AI 思路已关闭');
+});
+
+/* ══════════════ 启动（支持 ?seed=1&advance=40 用于快速预览） ══════════════ */
+function autoAdvance(n) {
+  const st = G.st;
+  const helper = new HeuristicAI('R', mulberry32(G.seed * 31 + 7));
+  for (let i = 0; i < n; i++) {
+    if (st.winner || st.draw) break;
+    const who = st.currentSide === 'R' ? helper : G.ai;
+    const a = who.choose(st);
+    const rc = who.lastChoice;
+    if (!a) break;
+    const side = st.currentSide, before = st.phase;
+    const atkP = a.kind === 'move' ? st.cellPiece.get(a.src) : null;
+    const tgtP = a.kind === 'move' ? st.cellPiece.get(a.dst) : null;
+    const r = applyAction(st, side, a);
+    if (!r.ok) break;
+    G.lastKey = (a.kind === 'reveal') ? a.target : a.dst;
+    G.lastSrc = (a.kind === 'move') ? a.src : null;
+    if (side === G.aiSide && rc) renderReason(rc, side);
+    st.msg = r.msg;
+    if (!st.winner && !st.draw) endOfTurn(st);
+  }
+  G.popKey = null;
+  render();
+  if (st.winner || st.draw) finish();
+}
+
+window.addEventListener('resize', () => { layout(); drawRoads(); });
+
+/* ══════════════ UI 自测（?selftest=1）：验证点击链路 ══════════════ */
+function runUiSelfTest() {
+  const out = [];
+  const T = (name, cond) => out.push((cond ? '✓ ' : '✗ ') + name);
+  G.noAI = true; G.watch = false; G.human = 'R'; G.busy = false;
+
+  const st = G.st;
+  // 1) 定色阶段：点击暗子应翻
+  const hides = legalActions(st, 'R').filter(a => a.kind === 'reveal').map(a => a.target);
+  const n0 = st.history.length;
+  onCellClick(hides[0]);
+  T('定色阶段点击暗子 → 探色', st.history.length === n0 + 1 && st.peekLog.length === 1);
+  T('探色永久翻明（初始信息库）', st.cellRevealed.get(hides[0]) === true);
+  T('探色子盘面显示正面', /class="p (red|blue)/.test(cellEls.get(hides[0]).innerHTML));
+
+  // 2) 强制进入 PLAY，找红方已翻明可走的子
+  st.phase = 'PLAY'; st.setupFlipped.clear(); st.currentSide = 'R';
+  let src = null, dests = [];
+  const acts = legalActions(st, 'R');
+  for (const a of acts) {
+    if (a.kind !== 'move') continue;
+    const p = st.cellPiece.get(a.src);
+    if (p && p.side === 'R' && st.cellRevealed.get(a.src) && isMovable(p)) {
+      src = a.src; dests = acts.filter(x => x.kind === 'move' && x.src === a.src).map(x => x.dst);
+      break;
+    }
+  }
+  if (!src) {
+    // 没有天然可走的子 → 造一个：把红方某明暗子翻开
+    for (const c of st.board.cells) {
+      const p = st.cellPiece.get(c);
+      if (p && p.side === 'R' && isMovable(p) && !st.cellRevealed.get(c)) {
+        st.cellRevealed.set(c, true);
+        const a2 = legalActions(st, 'R').filter(x => x.kind === 'move' && x.src === c);
+        if (a2.length) { src = c; dests = a2.map(x => x.dst); break; }
+        st.cellRevealed.set(c, false);
+      }
+    }
+  }
+  T('找到红方合法可走的子', !!src);
+  if (src) {
+    // 3) 点击己方明子 → 选中
+    onCellClick(src);
+    T('点击己方明子 → 选中', G.sel === src && G.dests.size > 0);
+    const selCount = G.dests.size;
+
+    // 4) 点击落点 → 走子
+    const before = st.history.length;
+    const dst = dests[0] || [...G.dests.keys()][0];
+    onCellClick(dst);
+    T('点击落点 → 执行走子', st.history.length === before + 1);
+    T('走子后清空选中', G.sel === null && G.dests.size === 0);
+    T('可走点数 > 0 (' + selCount + ')', selCount > 0);
+  }
+
+  // 5) 非本回合方点击应被拒
+  st.currentSide = 'B';
+  const h2 = st.history.length;
+  const anyHidden = [...st.board.cells].find(c => st.cellPiece.get(c) && !st.cellRevealed.get(c));
+  if (anyHidden) onCellClick(anyHidden);
+  T('对手回合点击被忽略', st.history.length === h2);
+  st.currentSide = 'R';
+
+  // 6) 人类走子后 AI 应回合被唤起（回归：此前 doAction 不触发 maybeAI）
+  G.noAI = false;
+  st.phase = 'PLAY'; st.currentSide = 'R'; st.winner = null; st.draw = false;
+  const hidden = [...st.board.cells].find(c => st.cellPiece.get(c) && !st.cellRevealed.get(c));
+  if (hidden) {
+    const rvAct = legalActions(st, 'R').find(a => a.kind === 'reveal' && a.target === hidden);
+    if (rvAct) {
+      doAction(rvAct);
+      T('人类走子后 AI 被唤起', G.busy === true || st.currentSide === 'B');
+    }
+  }
+  G.noAI = true; G.busy = false;
+  st.winner = null; st.draw = false;
+
+  // 7) 存量条：12 列，每列段数 = 该兵种编制数，存活段数 = 在盘子数
+  render();
+  const lgCols = [...$('legendBot').querySelectorAll('.lg')];
+  T('存量条 12 列', lgCols.length === 12);
+  const segCounts = lgCols.map(c => c.querySelectorAll('.seg').length);
+  T('每列段数 = 编制数 [' + segCounts.join(',') + ']',
+    JSON.stringify(segCounts) === JSON.stringify(RANK_ORDER.map(rk => PIECE_MAX[rk])));
+  const aliveSegs = lgCols.reduce((s, c) => s + c.querySelectorAll('.seg:not(.dead)').length, 0);
+  const aliveNow = TL.pieceInventory(st, 'R').reduce((s, r) => s + r.alive, 0);
+  T('存活段数 = 在盘子数 (' + aliveSegs + '/' + aliveNow + ')', aliveSegs === aliveNow);
+
+  // 8) 音效模块就绪 + 实际调用不抛异常（Web Audio 合成，无外部文件）
+  T('音效模块就绪', ['reveal', 'move', 'capture', 'win', 'lose', 'flag', 'unlock']
+    .every(k => typeof SFX[k] === 'function'));
+  let sfxOk = true;
+  try { SFX.reveal(); SFX.capture(); SFX.move(); SFX.win(); SFX.lose(); SFX.flag(); } catch (e) { sfxOk = false; }
+  T('音效调用不抛异常', sfxOk);
+
+  // 9) 结束原因文案
+  st.winReason = 'strength'; st.winner = null; st.draw = false;
+  T('子力判胜文案', /子力总和/.test(endReasonText(st)));
+  st.winReason = 'draw'; st.draw = true; st.noCaptureStreak = 0;
+  T('子和相等文案', /子力相当/.test(endReasonText(st)));
+  st.winReason = null; st.draw = false; st.winner = null;
+
+  // 10) 铁路规则：普通子只能直线、工兵可拐弯绕行、行营不在铁路上
+  {
+    const st2 = TL.newState(TL.demoLayout());
+    st2.phase = 'PLAY';
+    for (const c of st2.board.cells) { st2.cellPiece.set(c, null); st2.cellRevealed.set(c, false); }
+    const railMoves = rank => {
+      st2.cellPiece.set(TL.K(0, 1), { side: 'R', rank });
+      st2.cellRevealed.set(TL.K(0, 1), true);
+      const d = new Set(TL.legalActions(st2, 'R').filter(a => a.kind === 'move').map(a => a.dst));
+      st2.cellPiece.set(TL.K(0, 1), null); st2.cellRevealed.set(TL.K(0, 1), false);
+      return d;
+    };
+    const pm = railMoves('排长'), em = railMoves('工兵');
+    T('铁路：普通子直线直行到尽头', pm.has(TL.K(4, 1)) && pm.has(TL.K(0, 10)));
+    T('铁路：普通子不能拐弯', !pm.has(TL.K(1, 5)));
+    T('铁路：工兵可拐弯绕行', em.has(TL.K(1, 5)) && em.has(TL.K(4, 10)));
+    T('行营不在铁路上', !TL.isRail(st2.board, TL.K(2, 3)));
+  }
+
+  // 11) 落点高亮（动作条已合并到 AI 思路面板）
+  {
+    const lk = cellEls.get(G.lastKey);
+    T('落点/翻点高亮 .last', !!lk && lk.classList.contains('last'));
+    if (G.lastSrc) {
+      T('起点高亮 .lastsrc', cellEls.get(G.lastSrc).classList.contains('lastsrc'));
+    } else {
+      T('起点高亮 .lastsrc（翻子无起点，跳过）', true);
+    }
+  }
+
+  // 12) AI 思路面板（蓝方逐步理由）
+  {
+    const fake = {
+      phase: 'PLAY', side: 'B', depth: 2,
+      desc: '司令(1,3)→(1,8)', label: '吃子', detail: '吃掉对方「团长」，净赚 +6',
+      margin: 62, alts: [{ desc: '翻(2,5)', label: '探信息', gap: 62 }, { desc: '工兵(0,5)→(0,8)', label: '推进排雷', gap: 88 }],
+    };
+    G.think = true;
+    renderReason(fake, 'B');
+    const el = $('reasonLog');
+    T('AI 思路面板显示', el.classList.contains('show'));
+    T('思路含决策与标签', /吃子/.test(el.textContent) && /司令\(1,3\)/.test(el.textContent));
+    T('思路含深度/领先次优', /搜索 2 层/.test(el.textContent) && /领先次优/.test(el.textContent));
+    T('思路含备选', /备选/.test(el.textContent));
+    // 关闭开关 → 隐藏
+    G.think = false; renderReason(fake, 'B');
+    T('关闭思路开关后隐藏', !el.classList.contains('show'));
+    G.think = true;
+  }
+
+  // 输出到覆盖层
+  const ov = $('overlay'), card = ov.querySelector('.ovcard');
+  ov.classList.add('show');
+  $('ovTitle').textContent = 'UI 自测';
+  $('ovTitle').className = 'ovtitle';
+  $('ovSub').innerHTML = out.join('<br>').replace(/✓/g, '<span style="color:#5fdc82">✓</span>')
+                                              .replace(/✗/g, '<span style="color:#ff6b58">✗</span>');
+  $('ovSub').style.textAlign = 'left';
+  $('ovSub').style.fontSize = '12px';
+  $('ovSub').style.lineHeight = '1.7';
+  $('ovSub').style.marginBottom = '0';
+  const bad = out.filter(s => s.startsWith('✗')).length;
+  document.title = (bad ? 'FAIL:' + bad : 'ALL PASS') + ' | UI selftest';
+}
+
+function autoPick() {
+  const st = G.st;
+  if (st.winner || st.draw || st.phase !== 'PLAY') return;
+  const acts = legalActions(st, st.currentSide);
+  for (const a of acts) {
+    if (a.kind !== 'move') continue;
+    const m = new Map();
+    for (const x of acts) if (x.kind === 'move' && x.src === a.src) m.set(x.dst, x);
+    if (m.size) { G.sel = a.src; G.dests = m; render(); return; }
+  }
+}
+
+const QS = new URLSearchParams(location.search);
+const QS_HAS_SELFPLAY = QS.has('selfplay');
+const qSeed = QS.has('seed') ? (+QS.get('seed') | 0) : 42;
+const qAdv = QS.has('advance') ? (+QS.get('advance') | 0) : 0;
+
+const autoStart = qAdv > 0 || QS.has('selftest') || QS_HAS_SELFPLAY;
+newGame(qSeed, autoStart);
+if (QS.has('selftest')) runUiSelfTest();
+else {
+  if (qAdv > 0) autoAdvance(qAdv);
+  if (QS.has('pick')) autoPick();
+  if (!autoStart) $('startOverlay').classList.add('show');
+}
+
+/* ═══ ?selfplay=N：全 UI 链路自博弈（人类路径 onCellClick + AI maybeAI）═══
+ * 复现"蓝方卡死"类问题：人类侧自动点格，AI 走真实 setTimeout 回合；
+ * 停滞检测 + window.onerror 捕获，结果写进 document.title 供 dump-dom 读取 */
+if (QS_HAS_SELFPLAY) {
+  const maxPly = +QS.get('selfplay') | 0 || 40;
+  window.addEventListener('error', e => {
+    document.title = 'SPERROR: ' + (e.message || 'unknown') + ' @' + (e.lineno || 0);
+  });
+  let lastLen = -1, stall = 0, done = false;
+  const finishSp = t => { if (done) return; done = true; clearInterval(iv1); clearInterval(iv2); document.title = t; };
+  const iv1 = setInterval(() => {
+    const st = G.st;
+    if (done) return;
+    if (st.winner || st.draw) { finishSp('SPDONE: winner=' + (st.winner || 'D') + ' plies=' + st.history.length); return; }
+    if (st.history.length >= maxPly) { finishSp('SPDONE: plies=' + st.history.length + ' side=' + st.currentSide + ' phase=' + st.phase + ' busy=' + (G.busy ? 1 : 0)); return; }
+    if (G.busy || st.currentSide !== G.human) return;               // 等 AI 回合
+    const acts = legalActions(st, st.currentSide);
+    if (!acts.length) { finishSp('SPDONE: nomove plies=' + st.history.length); return; }
+    if (st.phase === 'SETUP' || Math.random() < 0.25) {
+      const rv = acts.find(a => a.kind === 'reveal');
+      if (rv) { onCellClick(rv.target); return; }
+    }
+    const mv = acts.find(a => a.kind === 'move');
+    if (mv) { onCellClick(mv.src); onCellClick(mv.dst); }           // 选中 → 走子
+    else { const rv = acts.find(a => a.kind === 'reveal'); if (rv) onCellClick(rv.target); }
+  }, 40);
+  const iv2 = setInterval(() => {                                    // 停滞检测
+    const st = G.st;
+    if (done) return;
+    if (st.history.length === lastLen) { if (++stall >= 120) finishSp('SPSTUCK: plies=' + st.history.length + ' side=' + st.currentSide + ' phase=' + st.phase + ' busy=' + (G.busy ? 1 : 0) + ' history=' + st.history.length); }
+    else { lastLen = st.history.length; stall = 0; }
+  }, 50);
+}
+$('btnStart').addEventListener('click', () => {
+  $('startOverlay').classList.remove('show');
+  try { SFX.unlock(); } catch (e) {}
+  newGame();
+});
+})();
+</script>
+</body>
+</html>

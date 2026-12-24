@@ -1,0 +1,36 @@
+# 本地诊断脚本、实验日志、基线快照与临时输出
+_*/
+_*.js
+_*.py
+_*.txt
+_*.json
+_*.jsonl
+_*.log
+_*.err
+_*.html
+_*.sh
+_*.bat
+
+# 截图与运行缓存
+*.png
+__pycache__/
+*.pyc
+.workbuddy/
+
+# 早期 Python 版本 / 本机路径绑定的辅助脚本（仅保留在本地工作区）
+tl_ai.py
+tl_ai_v1_414.py
+tl_engine_base.js
+tl_engine_ref.js
+bench_ai.js
+bench_h2h.js
+bench_one.js
+explain_reveal.js
+log_game.js
+run_tune.sh
+tl_flip_chess_gui.py
+play_human_gui.bat
+tl_flip_chess.py
+tl_human_vs_ai.py
+tune_agg.js
+tune_search.js
