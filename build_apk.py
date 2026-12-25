@@ -25,7 +25,7 @@ import zlib
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 APP_ID = "com.tianli.flipchess"
-MIN_SDK, TARGET_SDK = 24, 36
+MIN_SDK, TARGET_SDK = 23, 36
 VERSION_CODE, VERSION_NAME = 1, "1.0"
 
 DEFAULT_SDK = r"C:\Users\1\AppData\Local\Android\Sdk"

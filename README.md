@@ -45,8 +45,10 @@ aapt2 compile/link  →  javac  →  d8  →  zipalign  →  apksigner
 产物：`dist/tianli-flip-chess-1.0-debug.apk`（约 90 KB，debug 签名，可直接安装）。
 
 APK 形态是 **WebView 壳**：把自包含单文件放进 `assets/index.html`，`MainActivity` 用
-`file:///android_asset/index.html` 加载，无网络权限、无第三方 SDK。已在 Android 模拟器
-（API 37）实测：安装 → 启动 → 真实触摸「开始游戏」→ 翻子 → 步数推进，链路全通。
+`file:///android_asset/index.html` 加载，无网络权限、无第三方 SDK。最低支持 Android 6.0
+（API 23，覆盖华为 Mate7 等机型），固定竖屏。已在 Android 模拟器（API 37）实测：安装 →
+启动 → 真实触摸「开始游戏」→ 翻子 → 步数推进，链路全通；并用 CDP 按 Mate7 规格
+（1080×1920、DPR 3，含虚拟导航键可视视口 360×592）验证短屏布局无裁切、无溢出。
 
 > 排障提示：无头模拟器下 `adb shell screencap` **抓不到 WebView 的独立 Surface**（会得到一张
 > 空白/缺图层的图），这是截图方式限制而非应用故障。用 Chrome DevTools Protocol 直连
@@ -59,6 +61,7 @@ APK 形态是 **WebView 壳**：把自包含单文件放进 `assets/index.html`�
 - **迭代深化 α-β + 静态搜索**：带节点与时间预算；被预算截断的层整层丢弃，保证分数口径可比；深度 1 廉价保底层 + 静态分兜底，保证任意预算下都能产出有依据的着法，不会退化为按生成顺序取首着。
 - **评估函数**：零和双向计分，覆盖子力、军旗压制、行营、地雷进度、工兵排雷梯度等；所有权重集中在 `W` 开关表，便于 A/B 消融。
 - **解释面板**：展示候选着法的评分、翻子期望与决策理由。
+- **短屏适配**：可视高度 ≤ 700 CSS px 时启用紧凑模式（压缩信息栏、存量条、按钮与思路面板），`layout()` 按实测可用高度、思路面板占用与棋盘 12 行 × 0.86 格高比反算格子尺寸；思路面板开关时同步重算，兼容老 WebView 的 flex `gap` 缺失。
 
 ## 已知局限
 

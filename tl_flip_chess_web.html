@@ -38,7 +38,7 @@ body{
 
 /* ══════════ 手机外壳 ══════════ */
 .phone{
-  width:min(100%,460px);height:100%;
+  width:100%;max-width:460px;height:100%;
   max-height:100vh;
   display:flex;flex-direction:column;
   background:linear-gradient(180deg,#202126 0%,#191a1e 45%,#141518 100%);
@@ -291,6 +291,36 @@ body{
 .pactions{display:flex;gap:6px;flex:0 0 auto}
 .pactions .btn{padding:6px 10px;font-size:11.5px}
 .btn.icon{padding:6px 9px;font-size:13px;line-height:1}
+
+/* ══════════ 短屏紧凑模式（16:9 手机，如华为 Mate7 360×592/640） ══════════ */
+.compact .hud{padding:5px 10px 4px}
+.compact .hud.bottom{padding:4px 10px 6px}
+.compact .avatar{width:32px;height:36px}
+.compact .avatar::before{width:12px;height:12px}
+.compact .avatar::after{width:22px;height:16px;bottom:-6px}
+.compact .pname{font-size:11.5px}
+.compact .mtitle{font-size:10.5px}
+.compact .mstep{font-size:11px}
+.compact .legend{margin-top:4px;gap:0}
+.compact .lg .c{font-size:9px}
+.compact .lg .stack{gap:1px;min-height:14px}
+.compact .lg .seg{width:6px;height:4px}
+.compact .boardwrap{padding:0 3px}
+.compact .stage{padding:5px;border-radius:10px}
+.compact .reasonlog{margin:4px 5px 2px;padding:4px 7px;font-size:9px;line-height:1.3;max-height:64px}
+.compact .pactions{gap:3px}
+.compact .pactions .btn{padding:4px 6px;font-size:10.5px}
+.compact .btn.icon{padding:4px 6px;font-size:11px}
+
+/* 老 WebView（Android 6/7 自带内核）不支持 flex gap：用 margin 兜底 */
+@supports not (gap: 1px){
+  .prow>*{margin-right:9px}.prow>*:last-child{margin-right:0}
+  .pactions>*{margin-right:6px}.pactions>*:last-child{margin-right:0}
+  .ovbtns>*{margin-right:8px}.ovbtns>*:last-child{margin-right:0}
+  .legend .lg+.lg{margin-left:1px}
+  .compact .prow>*{margin-right:6px}
+  .compact .pactions>*{margin-right:3px}
+}
 </style>
 </head>
 <body>
@@ -3342,11 +3372,17 @@ const LEVELS = [
 /* ══════════════ 精确布局（不依赖 vw，避免不同环境偏差） ══════════════ */
 function layout() {
   const wrap = document.querySelector('.boardwrap');
-  const hudT = document.querySelector('.hud').offsetHeight;
-  const hudB = document.querySelector('.hud.bottom').offsetHeight;
-  const availW = wrap.clientWidth - 36;
-  const availH = window.innerHeight - hudT - hudB - 28;
-  const cw = Math.max(24, Math.min(availW / 5, 72, availH / 13.4));
+  const reason = $('reasonLog');
+  const compact = window.innerHeight <= 700;
+  document.documentElement.classList.toggle('compact', compact);
+  const stagePad = compact ? 12 : 20;        // .stage 内边距×2 + 边框
+  const wrapPadX = compact ? 6 : 20;         // .boardwrap 左右内边距
+  const wrapPadY = compact ? 0 : 4;
+  const reasonH = reason.classList.contains('show') ? (reason.offsetHeight + 7) : 0;
+  const availW = wrap.clientWidth - wrapPadX;
+  const availH = Math.max(120, wrap.clientHeight - reasonH - stagePad - wrapPadY - 2);
+  // 棋盘 12 行 × 0.86 格高比 = 10.32 × cw；按实测可用高度反算，避免被思路面板挤压或两侧留黑边
+  const cw = Math.max(22, Math.min(availW / 5, 72, availH / 10.32));
   const root = document.documentElement.style;
   root.setProperty('--cw', cw.toFixed(2) + 'px');
   root.setProperty('--ch', (cw * 0.86).toFixed(2) + 'px');
@@ -3532,21 +3568,26 @@ function render() {
  *  { phase, side, depth, desc, label, detail, margin, alts:[{desc,label,gap}], jitter } */
 function renderReason(rc, side) {
   const el = $('reasonLog');
-  if (!rc || !G.think) { el.classList.remove('show'); return; }
+  if (!rc || !G.think) { el.classList.remove('show'); layout(); return; }
   const who = SIDE_CN[side || rc.side] + '方';
   const head = rc.phase === 'SETUP' ? '定色期 · 期望最优' : ('搜索 ' + rc.depth + ' 层');
   let html = '<span class="rt">' + who + '思路</span> · ' + head + '<br>' +
              '选 <span class="rc">' + rc.desc + '</span> · <span class="rl">' + rc.label + '</span>：' + rc.detail;
+  // 定色期 alts 只有 {desc, gap}，对局期才有 label：统一兜底，避免显示 undefined
+  const altDelta = x => x.label ? '·' + x.label
+    : (x.gap !== undefined ? '(' + (x.gap >= 0 ? '+' : '') + x.gap + ')' : '');
   if (rc.margin !== null && rc.margin !== undefined && rc.alts && rc.alts.length) {
     const a0 = rc.alts[0];
-    if (rc.margin <= 0) html += '<br><span class="ralt">次优「' + a0.desc + '」(' + a0.label + ') 分值接近（含难度抖动）</span>';
-    else html += '<br><span class="ralt">领先次优「' + a0.desc + '」(' + a0.label + ') ' + rc.margin + ' 分</span>';
+    if (rc.margin <= 0) html += '<br><span class="ralt">次优「' + a0.desc + '」' + altDelta(a0) + ' 分值接近（含难度抖动）</span>';
+    else html += '<br><span class="ralt">领先次优「' + a0.desc + '」' + altDelta(a0) + ' ' + rc.margin + ' 分</span>';
   }
   if (rc.alts && rc.alts.length > 1) {
-    html += '<br><span class="ralt">备选：' + rc.alts.slice(1).map(x => x.desc + '·' + x.label).join('；') + '</span>';
+    html += '<br><span class="ralt">备选：' + rc.alts.slice(1)
+      .map(x => x.desc + altDelta(x)).join('；') + '</span>';
   }
   el.innerHTML = html;
   el.classList.add('show');
+  layout();
 }
 
 function doAction(a, reason) {
@@ -3736,7 +3777,7 @@ $('btnWatch').addEventListener('click', () => {
 $('btnThink').addEventListener('click', () => {
   G.think = !G.think;
   $('btnThink').classList.toggle('accent', G.think);
-  if (!G.think) $('reasonLog').classList.remove('show');
+  if (!G.think) { $('reasonLog').classList.remove('show'); layout(); }
   else if (G.ai && G.ai.lastChoice) renderReason(G.ai.lastChoice, G.aiSide);
   toast(G.think ? 'AI 思路已开启' : 'AI 思路已关闭');
 });
