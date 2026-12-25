@@ -1,6 +1,6 @@
 # 天梨翻翻看（TL Flip Chess）
 
-纯前端的**翻翻棋（暗棋）规则引擎 + AI + 手机风格图形界面**。无需后端、无需打包：直接用浏览器打开 `tl_flip_chess_web.html` 即可游玩。
+纯前端的**翻翻棋（暗棋）规则引擎 + AI + 手机风格图形界面**。无需后端、无需打包：直接用浏览器打开 `tl_flip_chess_web.html` 即可游玩；也可以构建成 Android APK。
 
 ## 快速开始
 
@@ -11,6 +11,8 @@
 | 修改引擎后重建单文件 | `python build_single.py`（把 `index.html` + `tl_engine.js` 合成单文件） |
 | 引擎回归测试 | `node test_engine.js`（190 项） |
 | 双引擎对拍 | `node bench.js <局数> --vs ./<对照引擎>.js --json` |
+| 本地 HTTP 预览 | `python -m http.server 8080`，然后打开 `http://127.0.0.1:8080/tl_flip_chess_web.html` |
+| 构建 Android APK | `python build_apk.py` → `dist/tianli-flip-chess-1.0-debug.apk` |
 
 ## 文件
 
@@ -20,7 +22,36 @@
 - `test_engine.js` — 规则 / 信念 / 搜索不变量回归测试
 - `bench.js` — 同 seed 双引擎对拍与胜率置信区间统计
 - `build_single.py` — 单文件构建脚本
+- `build_apk.py` — APK 构建脚本（Android SDK 直连工具链，无需 Gradle/网络）
+- `android/` — Android 工程骨架（manifest / WebView Activity / 多密度图标 / assets）
 - `overview.md` 及各轮 `第*.md` 报告 — 迭代记录、A/B 数据与取舍依据
+
+## Android 构建
+
+`build_apk.py` 直接调用 Android SDK 官方工具链，**不依赖 Gradle、不下载任何依赖**：
+
+```
+aapt2 compile/link  →  javac  →  d8  →  zipalign  →  apksigner
+```
+
+前置条件（本机已验证）：
+
+| 依赖 | 路径 | 说明 |
+|---|---|---|
+| JDK | `D:\Program Files\Android\Android Studio\jbr` | Android Studio 自带的 JBR，含 `javac` / `keytool` |
+| Android SDK | `C:\Users\1\AppData\Local\Android\Sdk` | 需 `build-tools/36.0.0` 与 `platforms/android-37` |
+| Python 3 | 任意 | 脚本仅用标准库（图标 PNG 为手写编码，无第三方依赖） |
+
+产物：`dist/tianli-flip-chess-1.0-debug.apk`（约 90 KB，debug 签名，可直接安装）。
+
+APK 形态是 **WebView 壳**：把自包含单文件放进 `assets/index.html`，`MainActivity` 用
+`file:///android_asset/index.html` 加载，无网络权限、无第三方 SDK。已在 Android 模拟器
+（API 37）实测：安装 → 启动 → 真实触摸「开始游戏」→ 翻子 → 步数推进，链路全通。
+
+> 排障提示：无头模拟器下 `adb shell screencap` **抓不到 WebView 的独立 Surface**（会得到一张
+> 空白/缺图层的图），这是截图方式限制而非应用故障。用 Chrome DevTools Protocol 直连
+> WebView 取证：`adb forward tcp:9222 localabstract:webview_devtools_remote_<pid>`，
+> 再用 `Page.captureScreenshot` 即可拿到真实渲染结果。
 
 ## 设计要点
 

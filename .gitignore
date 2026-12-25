@@ -8,6 +8,7 @@ _*.jsonl
 _*.log
 _*.err
 _*.html
+_*.xml
 _*.sh
 _*.bat
 
@@ -16,6 +17,15 @@ _*.bat
 __pycache__/
 *.pyc
 .workbuddy/
+
+# ── Android 构建产物（可由 build_apk.py 完整重建）────────────────
+android/build/
+dist/
+*.apk
+*.idsig
+*.keystore
+# 但应用图标是工程源文件，必须保留
+!android/res/mipmap-*/ic_launcher.png
 
 # 早期 Python 版本 / 本机路径绑定的辅助脚本（仅保留在本地工作区）
 tl_ai.py
