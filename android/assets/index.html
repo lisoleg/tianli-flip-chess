@@ -29,10 +29,10 @@ body{
   --road:#8b7f66;   /* 公路：细线（慢行） */
   --rail:#141519;   /* 铁路：粗黑线（快行） */
   --gold:#f2c14e;
-  --red-a:#d3564a;
-  --red-b:#9d342d;
-  --blue-a:#4f86e0;
-  --blue-b:#2c56aa;
+  --red-a:#dc6256;
+  --red-b:#97312b;
+  --blue-a:#5b92e6;
+  --blue-b:#284fa2;
   --text:#e9e9ec;
   --dim:#8d8e96;
 }
@@ -183,29 +183,35 @@ stroke:var(--rail);stroke-width:11;opacity:.97}
   border-color:#4a4b52;
 }
 
-/* 暗子问号 */
+/* 暗子问号：收敛字号，不与明子抢视觉焦点 */
 .cell .q{
   position:absolute;inset:0;z-index:2;
   display:flex;align-items:center;justify-content:center;
-  /*fb*/font-size:calc(60px * .56);
-  font-size:calc(var(--cw) * .56);font-weight:700;color:#a9aab2;
-  text-shadow:0 1px 2px rgba(0,0,0,.7);
+  /*fb*/font-size:calc(60px * .42);
+  font-size:calc(var(--cw) * .42);font-weight:600;color:#9fa1ab;
+  text-shadow:0 1px 1px rgba(0,0,0,.65);
 }
-/* 已翻棋子 */
+/* 已翻棋子：两字横排不换行，四周留白均衡 */
 .cell .p{
-  position:absolute;inset:8%;z-index:2;
-  border-radius:5px;
+  position:absolute;inset:9%;z-index:2;
+  border-radius:6px;
   display:flex;align-items:center;justify-content:center;
-  /*fb*/font-size:calc(60px * .41);
-  font-size:calc(var(--cw) * .41);font-weight:800;color:#fff;
-  letter-spacing:-.5px;line-height:1;
+  /*fb*/font-size:calc(60px * .30);
+  font-size:calc(var(--cw) * .30);font-weight:700;color:#fbfbfd;
+  letter-spacing:.2px;line-height:1;white-space:nowrap;
   text-shadow:0 1px 2px rgba(0,0,0,.45);
 }
-.cell .p.red{/*fb*/background:linear-gradient(170deg,#d3564a,#9d342d);
-background:linear-gradient(170deg,var(--red-a),var(--red-b));box-shadow:0 2px 4px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.28)}
-.cell .p.blue{/*fb*/background:linear-gradient(170deg,#4f86e0,#2c56aa);
-background:linear-gradient(170deg,var(--blue-a),var(--blue-b));box-shadow:0 2px 4px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.28)}
-.cell.camp .p{inset:10%;border-radius:50%}
+.cell .p.red{/*fb*/background:linear-gradient(165deg,#dc6256,#97312b);
+background:linear-gradient(165deg,var(--red-a),var(--red-b));
+  border:1px solid rgba(255,220,214,.28);
+  box-shadow:0 2px 4px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.34),inset 0 -2px 4px rgba(0,0,0,.20)}
+.cell .p.blue{/*fb*/background:linear-gradient(165deg,#5b92e6,#284fa2);
+background:linear-gradient(165deg,var(--blue-a),var(--blue-b));
+  border:1px solid rgba(215,232,255,.28);
+  box-shadow:0 2px 4px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.34),inset 0 -2px 4px rgba(0,0,0,.20)}
+.cell.camp .p{inset:8%;border-radius:50%;
+  /*fb*/font-size:calc(60px * .27);
+  font-size:calc(var(--cw) * .27)}
 
 /* 选中 / 落点 / 可翻 */
 .cell.sel::before{
@@ -3602,13 +3608,14 @@ function render() {
   for (const [key, el] of cellEls) {
     const piece = st.cellPiece.get(key);
     const rev = st.cellRevealed.get(key);
+    const camp = isCamp(st.board, key);
     let cls = 'cell';
-    if (isCamp(st.board, key)) cls += ' camp';
-    if (!piece && !isCamp(st.board, key)) cls += ' empty';
+    if (camp) cls += ' camp';
+    if (!piece && !camp) cls += ' empty';
 
     let inner = '';
-    const qFont = Math.max(9, Math.round(G.cw * 0.56));
-    const pFont = Math.max(8, Math.round(G.cw * 0.41));
+    const qFont = Math.max(8, Math.round(G.cw * 0.42));
+    const pFont = Math.max(7, Math.round(G.cw * (camp ? 0.27 : 0.30)));
     if (piece) {
       // 定色阶段的"探色"子：永久翻明（定色瞬间的明子分布 = 双方初始信息库）
       const shown = rev || (st.phase === 'SETUP' && st.setupFlipped.has(key));
