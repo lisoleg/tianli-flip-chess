@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
 <title>天梨翻翻看</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -306,7 +306,7 @@ color:var(--dim);margin-bottom:16px}
 
 /* ══════════ 短屏紧凑模式（16:9 手机，如华为 Mate7 360×592/640） ══════════ */
 .compact .hud{padding:5px 10px 4px}
-.compact .hud.bottom{padding:4px 10px 6px}
+.compact .hud.bottom{padding:4px 10px 10px}
 .compact .avatar{width:32px;height:36px}
 .compact .avatar::before{width:12px;height:12px}
 .compact .avatar::after{width:22px;height:16px;bottom:-6px}
@@ -3391,22 +3391,28 @@ function layout() {
   const reason = $('reasonLog');
   const vv = window.visualViewport;
   const viewH = vv ? vv.height : window.innerHeight;   // 真实可视高度（避开系统栏与页面缩放）
-  const compact = viewH <= 700;
+  // 窄屏（≤420 CSS px）或矮屏（≤760 CSS px）都进紧凑模式，避免 5 个按钮把玩家名挤没
+  const compact = viewH <= 760 || window.innerWidth <= 420;
   document.documentElement.classList.toggle('compact', compact);
   const stagePad = compact ? 12 : 20;        // .stage 内边距×2 + 边框
   const wrapPadX = compact ? 6 : 20;         // .boardwrap 左右内边距
   const wrapPadY = compact ? 0 : 4;
-  const reasonH = reason.classList.contains('show') ? (reason.offsetHeight + 7) : 0;
-  const availW = wrap.clientWidth - wrapPadX;
-  const availH = Math.max(120, wrap.clientHeight - reasonH - stagePad - wrapPadY - 2);
-  // 棋盘 12 行 × 0.86 格高比 = 10.32 × cw；按实测可用高度反算，避免被思路面板挤压或两侧留黑边
-  const cw = Math.max(22, Math.min(availW / 5, availH / 10.32));
-  const ch = cw * 0.86;
-  G.cw = cw; G.ch = ch;
   const root = document.documentElement.style;
-  root.setProperty('--cw', cw.toFixed(2) + 'px');
-  root.setProperty('--ch', ch.toFixed(2) + 'px');
-  applyGeometry(cw, ch);
+  let cw = 0;
+  // 两遍收敛：切换 .compact / 思路面板后容器高度会变，须按新的实测高度重算
+  for (let i = 0; i < 3; i++) {
+    const reasonH = reason.classList.contains('show') ? (reason.offsetHeight + 7) : 0;
+    const availW = wrap.clientWidth - wrapPadX;
+    const availH = Math.max(120, wrap.clientHeight - reasonH - stagePad - wrapPadY - 2);
+    // 棋盘 12 行 × 0.86 格高比 = 10.32 × cw；按实测可用高度反算，避免被思路面板挤压或两侧留黑边
+    const next = Math.max(22, Math.min(availW / 5, availH / 10.32));
+    root.setProperty('--cw', next.toFixed(2) + 'px');
+    root.setProperty('--ch', (next * 0.86).toFixed(2) + 'px');
+    applyGeometry(next, next * 0.86);
+    if (Math.abs(next - cw) < 0.05) break;
+    cw = next;
+  }
+  G.cw = cw; G.ch = cw * 0.86;
 }
 
 /* 棋盘按 JS 绝对定位排布：不依赖 CSS grid / 表格布局，老内核与虚拟机也不会错位 */
@@ -3809,6 +3815,7 @@ function newGame(seed, skipAI) {
   $('overlay').classList.remove('show');
   $('modeTitle').textContent = '翻翻棋-' + LEVELS[G.level].name;
   buildBoard(); render();
+  layout();   // 存量条填充后高度会变，再按实测重算一次棋盘尺寸
   if (!skipAI) {
     toast('定色阶段：轮流翻任意暗子，连续两次同色即定色');
     maybeAI();
@@ -3885,7 +3892,12 @@ function autoAdvance(n) {
   if (st.winner || st.draw) finish();
 }
 
-window.addEventListener('resize', () => { layout(); drawRoads(); });
+function onViewportChange() { layout(); drawRoads(); }
+window.addEventListener('resize', onViewportChange);
+if (window.visualViewport) {
+  if (window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', onViewportChange);
+  else if (window.visualViewport.onresize !== undefined) window.visualViewport.onresize = onViewportChange;
+}
 
 /* ══════════════ UI 自测（?selftest=1）：验证点击链路 ══════════════ */
 function runUiSelfTest() {

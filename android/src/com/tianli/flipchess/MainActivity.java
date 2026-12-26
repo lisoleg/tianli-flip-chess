@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.view.Window;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -53,15 +54,37 @@ public class MainActivity extends Activity {
             s.setAlgorithmicDarkeningAllowed(false);
         }
 
+        // ④ 让 WebView 避开系统状态栏 / 第三方容器标题栏 / 底部手势条，
+        //    不再按整屏 bounds 排版（否则顶部 AI 栏被盖住、底部存量条被裁掉）。
+        //    Android 15+ 默认强制 edge-to-edge，用反射显式退出，兼容旧 SDK 编译。
+        try {
+            Window.class.getMethod("setDecorFitsSystemWindows", boolean.class)
+                    .invoke(getWindow(), Boolean.TRUE);
+        } catch (Throwable ignored) {
+        }
+
+        // API < 35 无 setDecorFitsSystemWindows：直接把系统栏高度作为 WebView 内边距，
+        // 保证任何 ROM / 第三方容器下页面都不会画到状态栏、标题栏或手势条底下。
+        web.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+            return insets.consumeSystemWindowInsets();
+        });
+
         web.setWebViewClient(new WebViewClient());
         web.setBackgroundColor(0xFF101216);
+        web.setFitsSystemWindows(true);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
             WebView.setWebContentsDebuggingEnabled(true);
         }
 
         setContentView(web);
-        web.loadUrl("file:///android_asset/index.html");
+        String url = "file:///android_asset/index.html";
+        if (getIntent() != null && getIntent().getBooleanExtra("debug", false)) {
+            url += "?debug=1";
+        }
+        web.loadUrl(url);
     }
 
     @Override

@@ -61,7 +61,7 @@ APK 形态是 **WebView 壳**：把自包含单文件放进 `assets/index.html`�
 - **迭代深化 α-β + 静态搜索**：带节点与时间预算；被预算截断的层整层丢弃，保证分数口径可比；深度 1 廉价保底层 + 静态分兜底，保证任意预算下都能产出有依据的着法，不会退化为按生成顺序取首着。
 - **评估函数**：零和双向计分，覆盖子力、军旗压制、行营、地雷进度、工兵排雷梯度等；所有权重集中在 `W` 开关表，便于 A/B 消融。
 - **解释面板**：展示候选着法的评分、翻子期望与决策理由。
-- **短屏与老内核适配**：可视高度 ≤ 700 CSS px 时启用紧凑模式；`layout()` 按 `visualViewport` 实测可用高度、思路面板占用与棋盘 12 行 × 0.86 格高比反算格子尺寸，并通过 JS 绝对定位逐格摆放（不依赖 CSS grid）；所有 CSS 变量均有字面量双声明兜底（`python css_fallback.py --check` 校验），不无条件套用 `env(safe-area-inset-*)`，避免第三方虚拟机返回非零安全区吃掉可用高度。真机排障可加 `?debug=1` 查看视口、特性支持表与关键元素矩形。
+- **短屏、系统栏与老内核适配**：窄屏（≤420 CSS px）或矮屏（≤760 CSS px）启用紧凑模式；`layout()` 按 `visualViewport` 实测可用高度、思路面板占用与棋盘 12 行 × 0.86 格高比两遍收敛反算格子尺寸，并通过 JS 绝对定位逐格摆放（不依赖 CSS grid）；所有 CSS 变量均有字面量双声明兜底（`python css_fallback.py --check` 校验）。`MainActivity` 调用 `setDecorFitsSystemWindows(true)`（Android 15+）并给 WebView 设置系统栏 insets 内边距（旧版 API），viewport meta 不含 `viewport-fit=cover`，避免卓易通等容器的状态栏/标题栏/手势条遮挡顶部信息栏与底部存量条。真机排障可启动 `am start -n com.tianli.flipchess/.MainActivity --ez debug true` 打开 `?debug=1` 面板查看视口、特性支持表与关键元素矩形。
 - **观战拟人节奏**：观战模式双方均由 AI 执子，每步随机停顿 1.2~4.6 秒（定色期偏长），状态栏显示「思考中」；用 `G.busy` 与回合 token 防止重复调度导致连走。
 
 ## 已知局限
