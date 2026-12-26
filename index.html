@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"/>
 <title>天梨翻翻看</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -46,6 +46,21 @@ body{
   background:linear-gradient(180deg,#202126 0%,#191a1e 45%,#141518 100%);
   overflow:hidden;
   position:relative;
+}
+/* APK 壳内：卓易通等兼容容器的标题栏/手势条浮在 WebView 之上且不上报 WindowInsets，
+   显式预留 107px 顶部 + 18px 底部；有系统 insets 时取更大值。浏览器打开不加这段边距。 */
+.native-shell .phone{padding-top:107px;padding-bottom:18px}
+@supports (padding-top:max(1px,2px)){
+  .native-shell .phone{
+    padding-top:max(107px,calc(env(safe-area-inset-top,0px) + 28px));
+    padding-bottom:max(18px,env(safe-area-inset-bottom,0px));
+  }
+}
+@media (max-width:380px){
+  .role{display:none}
+  .compact .pactions{gap:2px}
+  .compact .pactions .btn{padding:4px 5px;font-size:10px}
+  .compact .btn.icon{padding:4px 5px;font-size:10.5px}
 }
 @media (min-width:520px) and (min-height:720px){
   .phone{border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.65);border:1px solid #2e2f35}
@@ -1203,6 +1218,7 @@ const qSeed = QS.has('seed') ? (+QS.get('seed') | 0) : 42;
 const qAdv = QS.has('advance') ? (+QS.get('advance') | 0) : 0;
 
 const autoStart = qAdv > 0 || QS.has('selftest') || QS_HAS_SELFPLAY;
+if (QS.has('native')) document.documentElement.classList.add('native-shell');
 ensureViewport();                 // 老内核忽略 meta viewport 时纠正（先于首次布局）
 newGame(qSeed, autoStart);
 if (QS_HAS_DEBUG) setupDebugPanel();
