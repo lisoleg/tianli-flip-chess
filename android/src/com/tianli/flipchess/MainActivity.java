@@ -36,6 +36,22 @@ public class MainActivity extends Activity {
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
         s.setMediaPlaybackRequiresUserGesture(false);
+        // 兼容国产 ROM / 第三方虚拟机（华为、卓易通等）：
+        // ① 关闭系统字体缩放，避免“显示大小/字体大小”调大后文本溢出、版面错位；
+        s.setTextZoom(100);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // ② 关闭 WebView 强制深色：部分 ROM 会把浅色界面整体反色。
+            //    setForceDarkAllowed 在新 SDK 里已被移除，故用反射调用，老系统上找不到方法时忽略。
+            try {
+                WebSettings.class.getMethod("setForceDarkAllowed", boolean.class)
+                        .invoke(s, Boolean.FALSE);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            // ③ 关闭算法深色（Android 13+）
+            s.setAlgorithmicDarkeningAllowed(false);
+        }
 
         web.setWebViewClient(new WebViewClient());
         web.setBackgroundColor(0xFF101216);

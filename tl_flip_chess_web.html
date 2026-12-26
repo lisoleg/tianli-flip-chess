@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"/>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"/>
 <title>天梨翻翻看</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -10,10 +10,11 @@ html,body{height:100%}
 body{
   background:#101114;
   font-family:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei","Hiragino Sans GB",system-ui,sans-serif;
+  /*fb*/color:#e9e9ec;
   color:var(--text);
   display:flex;align-items:center;justify-content:center;
   overflow:hidden;
-  width:100vw;
+  width:100%;
 }
 :root{
   /* 实际值由 JS 按容器精确计算（见 layout()），这里是兜底 */
@@ -39,6 +40,7 @@ body{
 /* ══════════ 手机外壳 ══════════ */
 .phone{
   width:100%;max-width:460px;height:100%;
+  max-height:100vh;
   max-height:100vh;
   display:flex;flex-direction:column;
   background:linear-gradient(180deg,#202126 0%,#191a1e 45%,#141518 100%);
@@ -93,7 +95,8 @@ body{
 
 .pmode{text-align:right;flex:0 0 auto;line-height:1.35;white-space:nowrap}
 .mtitle{font-size:11.5px;color:#b9bac2;letter-spacing:.4px}
-.mstep{font-size:12px;color:var(--gold);font-weight:700}
+.mstep{font-size:12px;/*fb*/color:#f2c14e;
+color:var(--gold);font-weight:700}
 
 /* ── 存量条：每种棋还剩几颗（灰=未翻明 · 彩色=已翻明 · 暗格=已阵亡） ── */
 .legend{display:flex;gap:1px;margin-top:7px;padding:0 1px;align-items:flex-end}
@@ -124,13 +127,11 @@ body{
   background:linear-gradient(160deg,#f0e8d5 0%,#e3d9c0 52%,#d4c8aa 100%);
   box-shadow:0 12px 34px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.55),inset 0 2px 10px rgba(120,100,60,.2);
 }
-.boardbox{position:relative}
+.boardbox{position:relative;width:0;height:0}
 
 .board{
   position:relative;z-index:1;
-  display:grid;
-  grid-template-columns:repeat(5,var(--cw));
-  grid-template-rows:repeat(12,var(--ch));
+  width:100%;height:100%;
 }
 .roads{
   position:absolute;inset:0;z-index:0;
@@ -138,15 +139,19 @@ body{
   pointer-events:none;
 }
 .roads line{vector-effect:non-scaling-stroke;stroke-linecap:round}
-.roads line.rd{stroke:var(--road);stroke-width:2.2;opacity:.72}
-.roads line.rl{stroke:var(--rail);stroke-width:11;opacity:.97}
+.roads line.rd{/*fb*/stroke:#8b7f66;
+stroke:var(--road);stroke-width:2.2;opacity:.72}
+.roads line.rl{/*fb*/stroke:#141519;
+stroke:var(--rail);stroke-width:11;opacity:.97}
 
-/* ── 单格 ── */
-.cell{position:relative;cursor:pointer}
+/* ── 单格（位置与尺寸由 JS 绝对定位，不依赖 grid，避免老内核布局崩坏） ── */
+.cell{position:absolute;left:0;top:0;width:0;height:0;cursor:pointer}
 .cell::before{ /* 方块本体 */
   content:'';position:absolute;inset:13%;
   border-radius:6px;
+  /*fb*/background:linear-gradient(158deg,#63646c,#4a4b52);
   background:linear-gradient(158deg,var(--cell-a),var(--cell-b));
+  /*fb*/border:1px solid #75767e;
   border:1px solid var(--cell-bd);
   box-shadow:0 2px 3px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08);
   transition:transform .12s,box-shadow .12s;
@@ -167,6 +172,7 @@ body{
 .cell .q{
   position:absolute;inset:0;z-index:2;
   display:flex;align-items:center;justify-content:center;
+  /*fb*/font-size:calc(60px * .56);
   font-size:calc(var(--cw) * .56);font-weight:700;color:#a9aab2;
   text-shadow:0 1px 2px rgba(0,0,0,.7);
 }
@@ -175,17 +181,22 @@ body{
   position:absolute;inset:8%;z-index:2;
   border-radius:5px;
   display:flex;align-items:center;justify-content:center;
+  /*fb*/font-size:calc(60px * .41);
   font-size:calc(var(--cw) * .41);font-weight:800;color:#fff;
   letter-spacing:-.5px;line-height:1;
   text-shadow:0 1px 2px rgba(0,0,0,.45);
 }
-.cell .p.red{background:linear-gradient(170deg,var(--red-a),var(--red-b));box-shadow:0 2px 4px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.28)}
-.cell .p.blue{background:linear-gradient(170deg,var(--blue-a),var(--blue-b));box-shadow:0 2px 4px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.28)}
+.cell .p.red{/*fb*/background:linear-gradient(170deg,#d3564a,#9d342d);
+background:linear-gradient(170deg,var(--red-a),var(--red-b));box-shadow:0 2px 4px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.28)}
+.cell .p.blue{/*fb*/background:linear-gradient(170deg,#4f86e0,#2c56aa);
+background:linear-gradient(170deg,var(--blue-a),var(--blue-b));box-shadow:0 2px 4px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.28)}
 .cell.camp .p{inset:10%;border-radius:50%}
 
 /* 选中 / 落点 / 可翻 */
 .cell.sel::before{
+  /*fb*/border-color:#f2c14e;
   border-color:var(--gold);
+  /*fb*/box-shadow:0 0 0 2.5px #f2c14e,0 0 14px rgba(242,193,78,.55),inset 0 1px 0 rgba(255,255,255,.1);
   box-shadow:0 0 0 2.5px var(--gold),0 0 14px rgba(242,193,78,.55),inset 0 1px 0 rgba(255,255,255,.1);
 }
 .cell.dest::after{
@@ -275,7 +286,8 @@ body{
 .ovtitle.win{color:#5fdc82;text-shadow:0 0 16px rgba(95,220,130,.5)}
 .ovtitle.lose{color:#ff6b58;text-shadow:0 0 16px rgba(255,107,88,.5)}
 .ovtitle.draw{color:#c9cad2}
-.ovsub{font-size:12px;color:var(--dim);margin-bottom:16px}
+.ovsub{font-size:12px;/*fb*/color:#8d8e96;
+color:var(--dim);margin-bottom:16px}
 .ovbtns{display:flex;gap:8px;justify-content:center}
 .btn{
   border:1px solid #45464e;background:linear-gradient(180deg,#3a3b42,#2a2b31);
@@ -3360,7 +3372,11 @@ const G = {
   popKey: null,
   mute: false,      // 音效开关
   think: true,      // AI 思路面板开关
+  cw: 60, ch: 52,   // 当前格子宽高（JS 布局结果，供渲染时设置字号）
+  thinking: null,   // 观战时正在思考的一方（'B'/'R'），用于步数栏提示
+  aiToken: 0,       // AI 回合代号：切换模式/重开局时作废已排队的旧回合
 };
+window.G = G;         // 供 ?debug=1 诊断与自动化脚本读取运行状态
 G.dests = new Map();   // dst -> action
 
 const LEVELS = [
@@ -3369,11 +3385,13 @@ const LEVELS = [
   { name: '高级', temp: 6 },
 ];
 
-/* ══════════════ 精确布局（不依赖 vw，避免不同环境偏差） ══════════════ */
+/* ══════════════ 精确布局（不依赖 vw / grid，避免不同环境偏差） ══════════════ */
 function layout() {
   const wrap = document.querySelector('.boardwrap');
   const reason = $('reasonLog');
-  const compact = window.innerHeight <= 700;
+  const vv = window.visualViewport;
+  const viewH = vv ? vv.height : window.innerHeight;   // 真实可视高度（避开系统栏与页面缩放）
+  const compact = viewH <= 700;
   document.documentElement.classList.toggle('compact', compact);
   const stagePad = compact ? 12 : 20;        // .stage 内边距×2 + 边框
   const wrapPadX = compact ? 6 : 20;         // .boardwrap 左右内边距
@@ -3382,10 +3400,46 @@ function layout() {
   const availW = wrap.clientWidth - wrapPadX;
   const availH = Math.max(120, wrap.clientHeight - reasonH - stagePad - wrapPadY - 2);
   // 棋盘 12 行 × 0.86 格高比 = 10.32 × cw；按实测可用高度反算，避免被思路面板挤压或两侧留黑边
-  const cw = Math.max(22, Math.min(availW / 5, 72, availH / 10.32));
+  const cw = Math.max(22, Math.min(availW / 5, availH / 10.32));
+  const ch = cw * 0.86;
+  G.cw = cw; G.ch = ch;
   const root = document.documentElement.style;
   root.setProperty('--cw', cw.toFixed(2) + 'px');
-  root.setProperty('--ch', (cw * 0.86).toFixed(2) + 'px');
+  root.setProperty('--ch', ch.toFixed(2) + 'px');
+  applyGeometry(cw, ch);
+}
+
+/* 棋盘按 JS 绝对定位排布：不依赖 CSS grid / 表格布局，老内核与虚拟机也不会错位 */
+function applyGeometry(cw, ch) {
+  const box = document.querySelector('.boardbox');
+  if (box) {
+    box.style.width = (5 * cw).toFixed(2) + 'px';
+    box.style.height = (12 * ch).toFixed(2) + 'px';
+  }
+  for (const [key, el] of cellEls) {
+    const xy = unK(key);                                   // 引擎坐标 x=0..4, y=0..11
+    el.style.left = (xy[0] * cw).toFixed(2) + 'px';
+    el.style.top = ((11 - xy[1]) * ch).toFixed(2) + 'px';  // 行序同原 grid：y=11 在最上
+    el.style.width = cw.toFixed(2) + 'px';
+    el.style.height = ch.toFixed(2) + 'px';
+  }
+}
+
+/* 老内核若忽略 <meta viewport>，页面会按默认 980px 布局再整体缩小（观感即“UI 不对”），
+   这里按设备像素宽度反推 CSS 宽度并动态纠正；正常内核不会触发。 */
+function ensureViewport() {
+  const dpr = window.devicePixelRatio || 1;
+  const sw = (window.screen && window.screen.width) ? window.screen.width : 0;
+  const expect = Math.round(sw / dpr);
+  const actual = document.documentElement.clientWidth;
+  if (expect >= 200 && actual >= 700 && actual > expect * 1.4) {
+    const m = document.querySelector('meta[name=viewport]');
+    if (m) {
+      m.setAttribute('content', 'width=' + expect + ',initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover');
+      return true;
+    }
+  }
+  return false;
 }
 
 /* ══════════════ 工具 ══════════════ */
@@ -3472,6 +3526,7 @@ function buildBoard() {
     }
   }
   drawRoads();
+  applyGeometry(G.cw, G.ch);   // 格子位置与尺寸由 JS 排布（不依赖 grid）
 }
 
 function drawRoads() {
@@ -3531,15 +3586,17 @@ function render() {
     if (!piece && !isCamp(st.board, key)) cls += ' empty';
 
     let inner = '';
+    const qFont = Math.max(9, Math.round(G.cw * 0.56));
+    const pFont = Math.max(8, Math.round(G.cw * 0.41));
     if (piece) {
       // 定色阶段的"探色"子：永久翻明（定色瞬间的明子分布 = 双方初始信息库）
       const shown = rev || (st.phase === 'SETUP' && st.setupFlipped.has(key));
       if (shown) {
         const pop = (key === G.popKey) ? ' pop' : '';
-        inner = '<div class="p ' + (piece.side === 'R' ? 'red' : 'blue') + pop + '">' +
+        inner = '<div class="p ' + (piece.side === 'R' ? 'red' : 'blue') + pop + '" style="font-size:' + pFont + 'px">' +
                 SHORT[piece.rank] + '</div>';
       } else {
-        inner = '<div class="q">?</div>';
+        inner = '<div class="q" style="font-size:' + qFont + 'px">?</div>';
       }
     }
 
@@ -3557,7 +3614,8 @@ function render() {
   }
 
   // HUD
-  $('stepText').textContent = '第 ' + (st.history.length + 1) + ' 步';
+  const thinkTxt = G.thinking ? (' · ' + (G.thinking === 'R' ? '红方' : '蓝方') + '思考中') : '';
+  $('stepText').textContent = '第 ' + (st.history.length + 1) + ' 步' + thinkTxt;
   buildLegend($('legendTop'), 'B');
   buildLegend($('legendBot'), 'R');
 }
@@ -3696,18 +3754,32 @@ function onCellClick(key) {
 }
 
 /* ══════════════ AI ══════════════ */
+/* 节奏：观战模式模拟真人对局——每步耗时随机（定色翻子略久），步数栏显示「思考中」；
+   玩家对局时 AI 快速响应（0.8~1.6s），不拖沓。 */
+function humanPace(setupPhase) {
+  return setupPhase ? (1800 + Math.floor(Math.random() * 2800))   // 1.8~4.6s：翻子要犹豫
+                     : (1200 + Math.floor(Math.random() * 2000));  // 1.2~3.2s：走子
+}
+function aiPace() { return 800 + Math.floor(Math.random() * 800); }
+
 function maybeAI() {
   const st = G.st;
   if (G.noAI) return;
+  if (G.busy) return;               // 已有回合在等待：避免 doAction 与回调各排一次定时器而连走两步
   if (st.winner || st.draw) return;
   if (st.currentSide === G.human && !G.watch) return;
 
-  G.busy = true; render();
-  // 用户要求：AI 落子 / 观战每步停留 2 秒（?selfplay 自测模式缩到 60ms 提速）
-  const delay = QS_HAS_SELFPLAY ? 60 : 2000;
+  G.busy = true;
+  if (G.watch) G.thinking = st.currentSide;   // 观战：显示思考提示
+  render();
+  const delay = QS_HAS_SELFPLAY ? 60 : (G.watch ? humanPace(st.phase === 'SETUP') : aiPace());
+  const token = ++G.aiToken;                   // 回合代号：模式切换/重开局后旧回合自动作废
   setTimeout(() => {
+    if (token !== G.aiToken) return;           // 该回合已被作废
     const st2 = G.st;
+    G.thinking = null;
     if (st2.winner || st2.draw) { G.busy = false; render(); return; }
+    if (!G.watch && st2.currentSide === G.human) { G.busy = false; render(); return; }  // 观战中途退出
     // 观战时红方也要有对位的 AI（否则评估视角会与当前方不一致）
     const who = (G.watch && st2.currentSide === 'R') ? G.aiRed : G.ai;
     const a = who.choose(st2);
@@ -3731,6 +3803,8 @@ function newGame(seed, skipAI) {
   G.aiRed = new HeuristicAI('R', mulberry32(G.seed * 7 + 29), G.watch ? 26 : temp);
   G.sel = null; G.dests.clear();
   G.lastKey = null; G.lastSrc = null; G.popKey = null; G.busy = false;
+  G.aiToken++;                       // 作废上一局已排队的 AI 回合
+  G.thinking = null;
   $('reasonLog').classList.remove('show');
   $('overlay').classList.remove('show');
   $('modeTitle').textContent = '翻翻棋-' + LEVELS[G.level].name;
@@ -3762,6 +3836,9 @@ $('btnWatch').addEventListener('click', () => {
   G.watch = !G.watch;
   $('btnWatch').textContent = G.watch ? '停观战' : '观战';
   $('btnWatch').classList.toggle('accent', G.watch);
+  G.aiToken++;          // 作废切换前排队的 AI 回合（否则会以旧节奏先走一步）
+  G.busy = false;
+  G.thinking = null;
   if (G.watch) {
     G.ai = new HeuristicAI('B', mulberry32(G.seed * 7 + 13), 26);
     G.aiRed = new HeuristicAI('R', mulberry32(G.seed * 7 + 29), 26);
@@ -3977,6 +4054,60 @@ function runUiSelfTest() {
   document.title = (bad ? 'FAIL:' + bad : 'ALL PASS') + ' | UI selftest';
 }
 
+/* ══════════════ 布局诊断面板（?debug=1）══════════════
+ * 用于在真机 / 第三方虚拟机（华为、卓易通等）上一屏看清环境：
+ * 视口与可视视口尺寸、屏幕像素比、浏览器特性支持表、关键元素矩形与溢出量。 */
+function setupDebugPanel() {
+  const box = document.createElement('div');
+  box.id = 'debugPanel';
+  box.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:9999;' +
+    'background:rgba(8,9,12,.95);color:#cfe;border-bottom:1px solid #2f3a4a;' +
+    'font:11px/1.45 monospace;padding:6px 8px;white-space:pre-wrap;max-height:60vh;overflow:auto';
+  document.body.appendChild(box);
+  const sup = (prop, val) => {
+    if (!window.CSS || !CSS.supports) return '?';
+    try { return CSS.supports(prop, val) ? 'Y' : 'N'; } catch (e) { return '?'; }
+  };
+  const upd = () => {
+    const vv = window.visualViewport;
+    const R = (s) => {
+      const e = document.querySelector(s);
+      if (!e) return 'n/a';
+      const r = e.getBoundingClientRect();
+      return Math.round(r.width) + 'x' + Math.round(r.height) + '@' + Math.round(r.x) + ',' + Math.round(r.y);
+    };
+    const d = document.documentElement;
+    const lines = [
+      'viewport ' + innerWidth + 'x' + innerHeight + '   client ' + d.clientWidth + 'x' + d.clientHeight,
+      'visualVP ' + (vv ? (Math.round(vv.width) + 'x' + Math.round(vv.height) + ' scale=' + vv.scale.toFixed(2) +
+        ' offY=' + Math.round(vv.offsetTop)) : 'n/a'),
+      'screen ' + (window.screen ? screen.width + 'x' + screen.height : 'n/a') + '   dpr ' + devicePixelRatio,
+      'safeArea ' + (function () {
+        const p = document.createElement('div');
+        p.style.paddingTop = 'env(safe-area-inset-top)';
+        p.style.paddingBottom = 'env(safe-area-inset-bottom)';
+        document.body.appendChild(p);
+        const cs = getComputedStyle(p);
+        const v = cs.paddingTop + '/' + cs.paddingBottom;
+        p.remove();
+        return v;
+      })(),
+      '支持 var=' + sup('color', 'var(--x)') + ' grid=' + sup('display', 'grid') +
+        ' gap=' + sup('gap', '1px') + ' min=' + sup('width', 'min(1px,2px)') +
+        ' env=' + sup('padding-top', 'env(safe-area-inset-top)'),
+      'compact=' + d.classList.contains('compact') + '   cw=' + (G.cw || 0).toFixed(1) +
+        '   overflow x=' + (d.scrollWidth - d.clientWidth) + ' y=' + (d.scrollHeight - d.clientHeight),
+      'phone ' + R('.phone') + '  wrap ' + R('.boardwrap') + '  stage ' + R('.stage') + '  board ' + R('.board'),
+      'grid 行数=' + document.querySelectorAll('#board .cell').length +
+        '  首格=' + (document.querySelector('#board .cell') ? R('#board .cell') : 'n/a'),
+    ];
+    box.textContent = lines.join('\n');
+  };
+  upd();
+  setInterval(upd, 800);
+  window.addEventListener('resize', upd);
+}
+
 function autoPick() {
   const st = G.st;
   if (st.winner || st.draw || st.phase !== 'PLAY') return;
@@ -3991,11 +4122,14 @@ function autoPick() {
 
 const QS = new URLSearchParams(location.search);
 const QS_HAS_SELFPLAY = QS.has('selfplay');
+const QS_HAS_DEBUG = QS.has('debug');
 const qSeed = QS.has('seed') ? (+QS.get('seed') | 0) : 42;
 const qAdv = QS.has('advance') ? (+QS.get('advance') | 0) : 0;
 
 const autoStart = qAdv > 0 || QS.has('selftest') || QS_HAS_SELFPLAY;
+ensureViewport();                 // 老内核忽略 meta viewport 时纠正（先于首次布局）
 newGame(qSeed, autoStart);
+if (QS_HAS_DEBUG) setupDebugPanel();
 if (QS.has('selftest')) runUiSelfTest();
 else {
   if (qAdv > 0) autoAdvance(qAdv);
