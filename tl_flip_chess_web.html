@@ -1298,6 +1298,11 @@ const W = {
   REVEAL_POS_NEAR: 8,        //   每个「已翻明」的邻格 +8
   REVEAL_NEAR: 38,
   APPROACH_K: 34,
+  /* 炸弹追杀已明敌大子（司令/军长/师长）：旧实现只有工兵有 _approachBonus，
+   * 炸弹除「贴脸正好能碰」外无走位导向，且 CAMP_LEAVE=55 把它钉在行营里 ⇒
+   * 实战中炸弹长期不进入可炸司令的位置。标定：定向推进 5/6（K=20/40/80 同分），
+   * A/B 自对拍 7-6-5 噪声内；实战 160 步内炸司令 0→2 次。默认 20。 */
+  BOMB_HUNT_K: 20,
   MOVE_FORWARD: 30,
   MOVE_GUARD: 18,
   HIDDEN_STEP: 70,
@@ -3070,6 +3075,7 @@ class HeuristicAI {
     const atk = st.cellPiece.get(a.src);
     let score = W.MOVE_FORWARD * 0.5 + this._zoneBias(st, a.src, a.dst, atk, view);
     if (atk && isEngineer(atk)) score += this._approachBonus(st, a.src, a.dst, me);
+    if (atk && isBomb(atk)) score += this._bombHuntBonus(st, a.src, a.dst, me);
     if (atk) {
       const srcCamp = isCamp(st.board, a.src);
       const dstCamp = isCamp(st.board, a.dst);
@@ -3103,7 +3109,8 @@ class HeuristicAI {
       //   关在营里等于自断旗路。其余情况（包括大子出营逛街）一律全额罚。
       if (srcCamp && !dstCamp) {
         let pen = W.CAMP_LEAVE * cf;
-        if (isEngineer(atk) && this._approachBonus(st, a.src, a.dst, me) > 0) pen *= 0.35;
+        if ((isEngineer(atk) && this._approachBonus(st, a.src, a.dst, me) > 0) ||
+            (isBomb(atk) && this._bombHuntBonus(st, a.src, a.dst, me) > 0)) pen *= 0.35;
         score -= pen;
       }
       // 营↔营空挪：两个行营之间无意义互跳（已走到营里又被吸到隔壁空营，浪费步数）
@@ -3212,6 +3219,29 @@ class HeuristicAI {
     const ddst = Math.min(...goals.map(g => { const [gx,gy]=unK(g); return Math.abs(dx-gx)+Math.abs(dy-gy); }));
     if (ddst < dsrc) return (dsrc - ddst) * W.APPROACH_K;
     if (ddst > dsrc) return -(ddst - dsrc) * W.APPROACH_K * 0.5;
+    return 0;
+  }
+
+  /* 炸弹追杀导向：找敌方已明、可碰（不在行营内）的最高子力目标；
+   * 只认 ≥ 团长（500）的目标，避免炸弹被小子的近距离分牵着乱跑。
+   * 返回值叠加在 _scorePlainMove 上；与 _approachBonus 同口径（靠近全额、远离半额罚）。 */
+  _bombHuntBonus(st, src, dst, view) {
+    if (!(W.BOMB_HUNT_K > 0)) return 0;
+    const me = this._vw(st, view);
+    let best = null, bestVal = 0;
+    for (const [c, p] of st.cellPiece) {
+      if (!p || p.side === me || !st.cellRevealed.get(c)) continue;
+      if (isMine(p) || isFlag(p) || isBomb(p) || isCamp(st.board, c)) continue;
+      const v = matval(p);
+      if (v > bestVal) { bestVal = v; best = c; }
+    }
+    if (!best || bestVal < 500) return 0;
+    const [sx, sy] = unK(src), [dx, dy] = unK(dst), [tx, ty] = unK(best);
+    const dsrc = Math.abs(sx - tx) + Math.abs(sy - ty);
+    const ddst = Math.abs(dx - tx) + Math.abs(dy - ty);
+    const scale = Math.min(1.5, bestVal / 900);
+    if (ddst < dsrc) return (dsrc - ddst) * W.BOMB_HUNT_K * scale;
+    if (ddst > dsrc) return -(ddst - dsrc) * W.BOMB_HUNT_K * 0.5 * scale;
     return 0;
   }
 

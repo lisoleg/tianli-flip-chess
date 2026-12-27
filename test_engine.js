@@ -1571,5 +1571,41 @@ TL.W.AB_TIME_MS = 1e9;
      `落差应约等于 2×520/tot（实测 ${(evBug - evFix).toFixed(1)}，理论 ≈ ${(2 * 520 / 50).toFixed(1)}）`);
 }
 
+{
+  // ── 炸弹追杀导向（BOMB_HUNT_K）：炸弹应主动朝敌方已明司令推进 ──
+  const st0 = TL.newState(TL.demoLayout());
+  st0.phase = 'PLAY'; st0.currentSide = 'R';
+  for (const c of st0.board.cells) { st0.cellPiece.set(c, null); st0.cellRevealed.set(c, false); }
+  const put = (x, y, side, rank) => {
+    st0.cellPiece.set(TL.K(x, y), { side, rank });
+    st0.cellRevealed.set(TL.K(x, y), true);
+  };
+  put(1, 5, 'R', '炸弹');
+  put(1, 3, 'B', '司令');
+  put(2, 11, 'B', '军旗'); put(2, 0, 'R', '军旗');
+  put(4, 11, 'B', '排长'); put(0, 11, 'R', '排长');
+
+  const dist = (a, b) => {
+    const A = TL.unK(a), B = TL.unK(b);
+    return Math.abs(A[0] - B[0]) + Math.abs(A[1] - B[1]);
+  };
+  const d0 = dist(TL.K(1, 5), TL.K(1, 3));
+
+  const hunt = () => {
+    const st = TL.cloneState(st0);
+    const ai = new TL.HeuristicAI('R', () => 0.5, 0);
+    const a = ai.choose(st);
+    return a && a.kind === 'move' && dist(a.dst, TL.K(1, 3)) < d0;
+  };
+
+  const saved = TL.W.BOMB_HUNT_K;
+  TL.W.BOMB_HUNT_K = 20;
+  const on = hunt();
+  TL.W.BOMB_HUNT_K = saved;
+
+  ok(on, `BOMB_HUNT_K=20 时炸弹朝敌明司令推进（d0=${d0}）`);
+  ok(saved === 20, `默认标定值应为 20（实测 ${saved}）`);
+}
+
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');
 process.exit(fail ? 1 : 0);
