@@ -5,12 +5,14 @@ import android.app.Activity;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 /**
- * 天梨翻翻看 · Android 壳
+ * 军旗翻翻看AI陪练 · Android 壳
  *
  * 游戏本体是自包含单文件（assets/index.html），WebView 本地加载，无网络请求、无权限。
  * 游戏使用 5 列 × 12 行棋盘，屏幕较窄时按视口宽度等比缩放（viewport meta + 宽度自适应）。
@@ -23,6 +25,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // 全屏无标题栏：隐藏 Activity 默认标题栏与系统状态栏，游戏占满可见区域
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                WindowManager.LayoutParams.FLAG_FULLSCREEN);
 
         web = new WebView(this);
         WebSettings s = web.getSettings();
@@ -61,8 +67,7 @@ public class MainActivity extends Activity {
         }
 
         setContentView(web);
-        // 卓易通等兼容容器的标题栏/手势条浮在 WebView 上且不上报 WindowInsets，
-        // 由页面按 ?native=1 预留安全边距，避免原生 insets 与页面边距重复叠加。
+        // 已隐藏 Activity 标题栏并启用全屏，页面无需再预留标题栏安全边距
         String url = "file:///android_asset/index.html?native=1";
         if (getIntent() != null && getIntent().getBooleanExtra("debug", false)) {
             url += "&debug=1";

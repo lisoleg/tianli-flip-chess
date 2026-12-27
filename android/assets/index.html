@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"/>
-<title>天梨翻翻看</title>
+<title>军旗翻翻看AI陪练</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
@@ -47,20 +47,17 @@ body{
   overflow:hidden;
   position:relative;
 }
-/* APK 壳内：卓易通等兼容容器的标题栏/手势条浮在 WebView 之上且不上报 WindowInsets，
-   显式预留 107px 顶部 + 18px 底部；有系统 insets 时取更大值。浏览器打开不加这段边距。 */
-.native-shell .phone{padding-top:107px;padding-bottom:18px}
-@supports (padding-top:max(1px,2px)){
-  .native-shell .phone{
-    padding-top:max(107px,calc(env(safe-area-inset-top,0px) + 28px));
-    padding-bottom:max(18px,env(safe-area-inset-bottom,0px));
-  }
+/* APK 壳内全屏显示：标题栏已隐藏，不再预留安全边距；仅保留系统手势区最小避让 */
+.native-shell .phone{padding-top:0;padding-bottom:0}
+@supports (padding-bottom:max(1px,2px)){
+  .native-shell .phone{padding-bottom:env(safe-area-inset-bottom,0px)}
 }
 @media (max-width:380px){
   .role{display:none}
   .compact .pactions{gap:2px}
   .compact .pactions .btn{padding:4px 5px;font-size:10px}
   .compact .btn.icon{padding:4px 5px;font-size:10.5px}
+  .compact .topactions .btn{padding:3px 4px;font-size:9.5px}
 }
 @media (min-width:520px) and (min-height:720px){
   .phone{border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.65);border:1px solid #2e2f35}
@@ -345,10 +342,57 @@ color:var(--dim);margin-bottom:16px}
 .compact .pactions .btn{padding:4px 6px;font-size:10.5px}
 .compact .btn.icon{padding:4px 6px;font-size:11px}
 
+/* ══════════ 顶部功能按钮 / 说明 / 开屏广告 / 复盘条 ══════════ */
+.topactions{display:flex;gap:4px;flex:0 0 auto}
+.topactions .btn{padding:4px 7px;font-size:10.5px;line-height:1.15}
+.compact .topactions{gap:3px}
+.compact .topactions .btn{padding:3px 5px;font-size:10px}
+
+.helpov{z-index:35}
+.helpcard{width:92%;max-width:380px;max-height:86%;overflow-y:auto;text-align:left;
+  padding:16px 18px 14px;border-radius:14px;
+  background:linear-gradient(170deg,#2b2d34,#1b1c21);border:1px solid #44454e;
+  box-shadow:0 18px 44px rgba(0,0,0,.72);animation:pop .24s cubic-bezier(.34,1.56,.64,1)}
+.helptitle{font-size:18px;font-weight:800;letter-spacing:1.5px;color:#f2c14e;margin-bottom:10px}
+.helpbody{font-size:12px;line-height:1.62;color:#d4d5dc}
+.helpbody h4{font-size:12.5px;color:#8ab6ff;margin:10px 0 3px;font-weight:700}
+.helpbody p{margin:0 0 6px}
+.helpbody b{color:#f2c14e;font-weight:700}
+.helpbody .hlead{color:#b6b7c0;font-size:11.5px}
+.helpbody .hfoot{color:#9fa1ab;font-size:11px;margin-top:8px;border-top:1px solid #3b3c44;padding-top:7px}
+.compact .helpcard{padding:12px 14px 10px;max-height:88%}
+.compact .helpbody{font-size:11px;line-height:1.5}
+.compact .helptitle{font-size:16px;margin-bottom:7px}
+.compact .helpbody h4{margin:7px 0 2px;font-size:11.5px}
+
+.splashad{z-index:60;background:radial-gradient(circle at 50% 36%,#2c3552 0%,#141722 58%,#0c0d11 100%)}
+.adcard{width:88%;max-width:350px;padding:28px 24px 24px;text-align:center;border-radius:18px;
+  background:linear-gradient(165deg,rgba(48,54,76,.95),rgba(24,26,36,.98));
+  border:1px solid rgba(242,193,78,.42);box-shadow:0 22px 60px rgba(0,0,0,.75);
+  animation:pop .32s cubic-bezier(.34,1.56,.64,1)}
+.adtag{display:inline-block;font-size:10px;letter-spacing:2px;color:#f2c14e;
+  border:1px solid rgba(242,193,78,.5);border-radius:99px;padding:3px 10px;margin-bottom:14px}
+.adtitle{font-size:24px;font-weight:800;letter-spacing:2px;color:#f4f1e8;text-shadow:0 2px 14px rgba(242,193,78,.28)}
+.adline{width:56px;height:2px;margin:12px auto;background:linear-gradient(90deg,transparent,#f2c14e,transparent)}
+.adslogan{font-size:12.5px;color:#cdd5e8;line-height:1.7}
+.adnote{font-size:10.5px;color:#8f94a5;margin:10px 0 20px}
+.adbtns .btn{margin:0 4px}
+
+.replaybar{position:absolute;left:5px;right:5px;bottom:5px;z-index:25;display:none;
+  padding:7px 8px;border-radius:10px;background:rgba(16,20,30,.94);
+  border:1px solid rgba(120,160,220,.5);box-shadow:0 8px 26px rgba(0,0,0,.7)}
+.replaybar.show{display:block}
+.replayinfo{font-size:11px;color:#dbe6fb;margin-bottom:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.replayctrls{display:flex;gap:4px;justify-content:center}
+.replayctrls .btn{padding:4px 7px;font-size:10.5px;line-height:1.15}
+.compact .replayctrls .btn{padding:3px 5px;font-size:10px}
+
 /* 老 WebView（Android 6/7 自带内核）不支持 flex gap：用 margin 兜底 */
 @supports not (gap: 1px){
   .prow>*{margin-right:9px}.prow>*:last-child{margin-right:0}
   .pactions>*{margin-right:6px}.pactions>*:last-child{margin-right:0}
+  .topactions>*{margin-right:4px}.topactions>*:last-child{margin-right:0}
+  .replayctrls>*{margin-right:4px}.replayctrls>*:last-child{margin-right:0}
   .ovbtns>*{margin-right:8px}.ovbtns>*:last-child{margin-right:0}
   .legend .lg+.lg{margin-left:1px}
   .compact .prow>*{margin-right:6px}
@@ -364,11 +408,15 @@ color:var(--dim);margin-bottom:16px}
     <div class="prow">
       <div class="avatar enemy"></div>
       <div class="pmeta">
-        <div class="pname"><i class="badge blue"></i><span id="enemyName">Ph3259462</span><span class="role ai">AI</span></div>
+        <div class="pname"><i class="badge blue"></i><span id="enemyName">AI</span></div>
       </div>
       <div class="pmode">
         <div class="mtitle" id="modeTitle">翻翻棋-初级</div>
         <div class="mstep" id="stepText">第 1 步</div>
+      </div>
+      <div class="topactions">
+        <button class="btn" id="btnHelp" title="使用说明">说明</button>
+        <button class="btn" id="btnReplay" title="复盘对局">复盘</button>
       </div>
     </div>
     <div class="legend" id="legendTop"></div>
@@ -390,16 +438,29 @@ color:var(--dim);margin-bottom:16px}
         <div class="ovsub" id="ovSub"></div>
         <div class="ovbtns">
           <button class="btn accent" id="btnAgain">再来一局</button>
+          <button class="btn" id="btnReplayEnd">复盘</button>
         </div>
       </div>
     </div>
     <div class="overlay" id="startOverlay">
       <div class="ovcard">
-        <div class="ovtitle" style="color:#e8b64c;text-shadow:0 0 16px rgba(232,182,76,.55)">天梨翻翻看</div>
+        <div class="ovtitle" style="color:#e8b64c;text-shadow:0 0 16px rgba(232,182,76,.55)">军旗翻翻看AI陪练</div>
         <div class="ovsub">混排暗棋 · 连续两次同色定色 · 三雷清完扛旗胜</div>
         <div class="ovbtns">
           <button class="btn accent big" id="btnStart">开始游戏</button>
+          <button class="btn" id="btnHelpStart">使用说明</button>
         </div>
+      </div>
+    </div>
+    <div class="replaybar" id="replayBar">
+      <div class="replayinfo" id="replayInfo">复盘 第 0 / 0 步</div>
+      <div class="replayctrls">
+        <button class="btn" id="btnRFirst" title="回到开局">起手</button>
+        <button class="btn" id="btnRPrev" title="上一步">◀</button>
+        <button class="btn" id="btnRNext" title="下一步">▶</button>
+        <button class="btn" id="btnRLast" title="跳到终局">终局</button>
+        <button class="btn accent" id="btnRPlay" title="自动播放">播放</button>
+        <button class="btn" id="btnRExit" title="退出复盘">退出</button>
       </div>
     </div>
   </div>
@@ -409,7 +470,7 @@ color:var(--dim);margin-bottom:16px}
     <div class="prow">
       <div class="avatar me"></div>
       <div class="pmeta">
-        <div class="pname"><i class="badge red"></i><span>Ph3073616</span><span class="role me">玩家</span></div>
+        <div class="pname"><i class="badge red"></i><span>玩家</span></div>
       </div>
       <div class="pactions">
         <button class="btn icon" id="btnSound" title="音效开关">&#128266;</button>
@@ -421,6 +482,39 @@ color:var(--dim);margin-bottom:16px}
     </div>
     <div class="legend" id="legendBot"></div>
   </footer>
+
+  <div class="overlay helpov" id="helpOverlay">
+    <div class="helpcard">
+      <div class="helptitle">使用说明</div>
+      <div class="helpbody">
+        <p class="hlead">军旗翻翻看AI陪练 · 5 列 × 12 行混排暗棋，人机对弈</p>
+        <h4>一、定色（开局）</h4>
+        <p>双方轮流点击任意暗子「探色」。探出的子永久翻明；<b>连续两次翻到同一色</b>即定下该色为己方阵营，另一方执另一色。定色瞬间的明子分布即双方初始情报。</p>
+        <h4>二、翻子与走子</h4>
+        <p>轮到你时，可点击暗子翻看，或点击己方已明可动的子（高亮），再点高亮落点移动。铁路直线可不限格快速行进，公路每次一格，行营内受保护。</p>
+        <h4>三、吃子与胜负</h4>
+        <p>大吃小、同级同归于尽；<b>炸弹</b>与任何棋子相遇同归于尽；<b>地雷</b>除工兵外碰之皆亡，工兵可沿铁路拆雷。清完己方三颗地雷后扛回对方<b>军旗</b>即胜；对方无子可动或双方子力悬殊也会判胜。</p>
+        <h4>四、功能按钮</h4>
+        <p><b>难度</b>切换初级/中级/高级；<b>思路</b>显示 AI 每步决策理由；<b>观战</b>为双 AI 拟人速度对战；<b>复盘</b>可逐步回看本局每一步；<b>音效</b>开关提示音；<b>重开</b>开始新局。</p>
+        <p class="hfoot">提示：复盘时点「播放」自动演示，点「退出」回到原对局继续下。</p>
+      </div>
+      <div class="ovbtns"><button class="btn accent" id="btnHelpClose">知道了</button></div>
+    </div>
+  </div>
+
+  <div class="overlay splashad" id="splashAd">
+    <div class="adcard">
+      <div class="adtag">开屏推荐</div>
+      <div class="adtitle">军旗翻翻看AI陪练</div>
+      <div class="adline"></div>
+      <div class="adslogan">炸弹追杀 · 拟人陪练 · 逐步思路 · 全程复盘</div>
+      <div class="adnote">纯离线单机 · 无需联网 · 随时可跳过</div>
+      <div class="adbtns">
+        <button class="btn accent big" id="btnSplashEnter">立即开始</button>
+        <button class="btn" id="btnSplashSkip">跳过 <span id="splashCount">3</span>s</button>
+      </div>
+    </div>
+  </div>
 
 </div>
 
@@ -3397,7 +3491,7 @@ else global.TL = API;
 const TL = window.TL;
 const {
   demoLayout, newState, initialSetup, legalActions, applyAction, endOfTurn,
-  mulberry32, HeuristicAI, K, unK, isCamp, isRail, isMovable,
+  mulberry32, HeuristicAI, cloneState, K, unK, isCamp, isRail, isMovable,
   RANK_ORDER, SHORT, PIECE_MAX, SIDE_CN, BOMB, MINE, FLAG, ENGINEER,
 } = TL;
 
@@ -3426,6 +3520,8 @@ const G = {
   cw: 60, ch: 52,   // 当前格子宽高（JS 布局结果，供渲染时设置字号）
   thinking: null,   // 观战时正在思考的一方（'B'/'R'），用于步数栏提示
   aiToken: 0,       // AI 回合代号：切换模式/重开局时作废已排队的旧回合
+  replay: null,     // 复盘状态（snaps 快照数组 / active / idx / base / timer）
+  splashTimer: null,// 开屏广告倒计时
 };
 window.G = G;         // 供 ?debug=1 诊断与自动化脚本读取运行状态
 G.dests = new Map();   // dst -> action
@@ -3629,9 +3725,9 @@ function buildLegend(el, side) {
 function render() {
   const st = G.st;
 
-  // 人类回合才显示可操作提示
-  const interactive = !G.busy && !st.winner && !st.draw && st.currentSide === G.human
-                      && !(G.watch);
+  // 人类回合才显示可操作提示（复盘模式只读）
+  const interactive = !G.busy && !G.replay.active && !st.winner && !st.draw
+                      && st.currentSide === G.human && !(G.watch);
   const acts = interactive ? legalActions(st, st.currentSide) : [];
   const canReveal = new Set(acts.filter(a => a.kind === 'reveal').map(a => a.target));
 
@@ -3673,7 +3769,9 @@ function render() {
 
   // HUD
   const thinkTxt = G.thinking ? (' · ' + (G.thinking === 'R' ? '红方' : '蓝方') + '思考中') : '';
-  $('stepText').textContent = '第 ' + (st.history.length + 1) + ' 步' + thinkTxt;
+  $('stepText').textContent = G.replay.active
+    ? ('复盘 第 ' + G.replay.idx + ' 步')
+    : ('第 ' + (st.history.length + 1) + ' 步' + thinkTxt);
   buildLegend($('legendTop'), 'B');
   buildLegend($('legendBot'), 'R');
 }
@@ -3727,13 +3825,86 @@ function doAction(a, reason) {
   if (side === G.aiSide && reason) renderReason(reason, side);   // 蓝方逐步理由
   G.sel = null; G.dests.clear();
   render();
-  if (st.winner || st.draw) { finish(); return true; }
+  if (st.winner || st.draw) { recordSnap(a, side, atkP, tgtP, reason); finish(); return true; }
   endOfTurn(st);
   render();
-  if (st.winner || st.draw) { finish(); return true; }
+  if (st.winner || st.draw) { recordSnap(a, side, atkP, tgtP, reason); finish(); return true; }
+  recordSnap(a, side, atkP, tgtP, reason);
   // 人类走完 → 触发 AI 回合（bug 修复：此前 AI 永远不被唤起）
   if (!G.noAI) maybeAI();
   return true;
+}
+
+/* ══════════════ 复盘：每步状态快照 + 逐步回看 ══════════════ */
+function snapDesc(a, side, atkP, tgtP, msg) {
+  if (!a) return '开局';
+  const who = SIDE_CN[side] + '方';
+  if (a.kind === 'reveal') {
+    return who + '翻子 ' + unK(a.target).join(',') + (msg === '探色' ? '（探色）' : '');
+  }
+  const nm = atkP ? SHORT[atkP.rank] : '';
+  const eat = (tgtP && msg !== '空') ? (' 吃' + SHORT[tgtP.rank]) : '';
+  return who + nm + ' ' + a.src + '→' + a.dst + eat +
+         (msg === '扛旗胜' ? '（扛旗）' : '');
+}
+function recordSnap(a, side, atkP, tgtP, reason) {
+  if (!G.replay) return;
+  const desc = snapDesc(a, side, atkP, tgtP, G.st.msg);
+  const note = reason ? (reason.desc + ' · ' + reason.label) : '';
+  const s = {
+    st: cloneState(G.st), desc: desc, note: note,
+    lastKey: G.lastKey, lastSrc: G.lastSrc, popKey: G.popKey,
+  };
+  if (G.replay.snaps.length >= 500) G.replay.snaps.shift();
+  G.replay.snaps.push(s);
+}
+function stopReplayPlay() {
+  if (G.replay && G.replay.timer) { clearInterval(G.replay.timer); G.replay.timer = null; }
+  const b = $('btnRPlay'); if (b) b.textContent = '播放';
+}
+function showReplay(idx) {
+  const snaps = G.replay.snaps;
+  if (!snaps.length) return;
+  idx = Math.max(0, Math.min(snaps.length - 1, idx));
+  G.replay.idx = idx;
+  const s = snaps[idx];
+  G.st = s.st;
+  G.lastKey = s.lastKey; G.lastSrc = s.lastSrc; G.popKey = s.popKey;
+  G.sel = null; G.dests.clear();
+  render();
+  const tail = s.desc + (s.note ? ' · ' + s.note : '');
+  $('replayInfo').textContent = '复盘 第 ' + idx + ' / ' + (snaps.length - 1) + ' 步 · ' + tail;
+}
+function enterReplay() {
+  if (G.replay.active) return;
+  if (G.replay.snaps.length < 2) { toast('先走几步再复盘'); return; }
+  G.aiToken++; G.busy = false; G.thinking = null;   // 作废待执行的 AI 回合
+  G.replay.base = cloneState(G.st);
+  G.replay.active = true;
+  $('overlay').classList.remove('show');
+  $('startOverlay').classList.remove('show');
+  $('helpOverlay').classList.remove('show');
+  $('replayBar').classList.add('show');
+  showReplay(G.replay.snaps.length - 1);
+  toast('复盘模式：可逐步回看本局');
+}
+function exitReplay() {
+  stopReplayPlay();
+  if (!G.replay.active) return;
+  G.replay.active = false;
+  G.st = G.replay.base;
+  $('replayBar').classList.remove('show');
+  render();
+  if (!G.noAI && !G.st.winner && !G.st.draw) maybeAI();
+}
+function toggleReplayPlay() {
+  if (G.replay.timer) { stopReplayPlay(); return; }
+  if (G.replay.idx >= G.replay.snaps.length - 1) showReplay(0);
+  $('btnRPlay').textContent = '暂停';
+  G.replay.timer = setInterval(() => {
+    if (!G.replay.active || G.replay.idx >= G.replay.snaps.length - 1) { stopReplayPlay(); return; }
+    showReplay(G.replay.idx + 1);
+  }, 900);
 }
 
 /* 结束原因文案 */
@@ -3774,7 +3945,9 @@ function finish() {
 /* ══════════════ 点击 ══════════════ */
 function onCellClick(key) {
   const st = G.st;
-  if (G.busy || st.winner || st.draw) return;
+  if (G.busy || G.replay.active || $('helpOverlay').classList.contains('show')
+      || $('splashAd').classList.contains('show')) return;
+  if (st.winner || st.draw) return;
   if (G.watch) return;
   if (st.currentSide !== G.human) { toast('轮到对手了'); return; }
 
@@ -3861,6 +4034,8 @@ function newGame(seed, skipAI) {
   G.aiRed = new HeuristicAI('R', mulberry32(G.seed * 7 + 29), G.watch ? 26 : temp);
   G.sel = null; G.dests.clear();
   G.lastKey = null; G.lastSrc = null; G.popKey = null; G.busy = false;
+  G.replay = { active: false, snaps: [], idx: 0, base: null, timer: null };
+  recordSnap(null, null, null, null, null);   // 第 0 步：开局快照
   G.aiToken++;                       // 作废上一局已排队的 AI 回合
   G.thinking = null;
   $('reasonLog').classList.remove('show');
@@ -3918,6 +4093,56 @@ $('btnThink').addEventListener('click', () => {
   toast(G.think ? 'AI 思路已开启' : 'AI 思路已关闭');
 });
 
+/* ══════════════ 使用说明 / 开屏广告 / 复盘按钮 ══════════════ */
+function openHelp() {
+  G.aiToken++; G.busy = false;       // 阅读说明期间暂停 AI 回合，关闭后恢复
+  $('helpOverlay').classList.add('show');
+}
+function closeHelp() {
+  $('helpOverlay').classList.remove('show');
+  if (!G.replay.active && !G.noAI && !G.st.winner && !G.st.draw) maybeAI();
+}
+function dismissSplash() {
+  $('splashAd').classList.remove('show');
+  if (G.splashTimer) { clearInterval(G.splashTimer); G.splashTimer = null; }
+}
+function showSplash() {
+  // 仅在 APK 壳（?native=1）启动显示；自检/自博弈/诊断模式跳过，避免阻塞自动化
+  if (!QS.has('native') || QS.has('selftest') || QS_HAS_SELFPLAY
+      || QS_HAS_DEBUG || qAdv > 0) return;
+  const ov = $('splashAd');
+  ov.classList.add('show');
+  let left = 3;
+  $('splashCount').textContent = String(left);
+  G.splashTimer = setInterval(() => {
+    left--;
+    if (left <= 0) dismissSplash();
+    else $('splashCount').textContent = String(left);
+  }, 1000);
+}
+
+$('btnHelp').addEventListener('click', openHelp);
+$('btnHelpStart').addEventListener('click', openHelp);
+$('btnHelpClose').addEventListener('click', closeHelp);
+$('btnSplashSkip').addEventListener('click', dismissSplash);
+$('btnSplashEnter').addEventListener('click', () => {
+  dismissSplash();
+  try { SFX.unlock(); } catch (e) {}
+});
+$('btnReplay').addEventListener('click', () => {
+  if (G.replay.active) exitReplay(); else enterReplay();
+});
+$('btnReplayEnd').addEventListener('click', () => {
+  $('overlay').classList.remove('show');
+  enterReplay();
+});
+$('btnRFirst').addEventListener('click', () => { stopReplayPlay(); showReplay(0); });
+$('btnRPrev').addEventListener('click', () => { stopReplayPlay(); showReplay(G.replay.idx - 1); });
+$('btnRNext').addEventListener('click', () => { stopReplayPlay(); showReplay(G.replay.idx + 1); });
+$('btnRLast').addEventListener('click', () => { stopReplayPlay(); showReplay(G.replay.snaps.length - 1); });
+$('btnRPlay').addEventListener('click', toggleReplayPlay);
+$('btnRExit').addEventListener('click', exitReplay);
+
 /* ══════════════ 启动（支持 ?seed=1&advance=40 用于快速预览） ══════════════ */
 function autoAdvance(n) {
   const st = G.st;
@@ -3938,6 +4163,7 @@ function autoAdvance(n) {
     if (side === G.aiSide && rc) renderReason(rc, side);
     st.msg = r.msg;
     if (!st.winner && !st.draw) endOfTurn(st);
+    recordSnap(a, side, atkP, tgtP, rc);
   }
   G.popKey = null;
   render();
@@ -4103,6 +4329,24 @@ function runUiSelfTest() {
     G.think = true;
   }
 
+  // 8) 使用说明弹窗与复盘
+  openHelp();
+  T('使用说明弹窗可打开', $('helpOverlay').classList.contains('show'));
+  closeHelp();
+  T('使用说明弹窗可关闭', !$('helpOverlay').classList.contains('show'));
+  const nSnap = G.replay.snaps.length;
+  T('复盘快照数与步数一致 (' + nSnap + '/' + (st.history.length + 1) + ')',
+    nSnap === st.history.length + 1);
+  enterReplay();
+  T('复盘模式可进入', G.replay.active && $('replayBar').classList.contains('show'));
+  showReplay(0);
+  T('复盘可回到开局', G.replay.idx === 0 && !G.st.winner && !G.st.draw);
+  showReplay(nSnap - 1);
+  exitReplay();
+  T('复盘可退出并恢复', !G.replay.active && !$('replayBar').classList.contains('show'));
+  T('界面显示 AI 与玩家用户名',
+    $('enemyName').textContent === 'AI' && document.querySelector('.hud.bottom .pname span').textContent === '玩家');
+
   // 输出到覆盖层
   const ov = $('overlay'), card = ov.querySelector('.ovcard');
   ov.classList.add('show');
@@ -4201,6 +4445,9 @@ else {
   if (QS.has('pick')) autoPick();
   if (!autoStart) $('startOverlay').classList.add('show');
 }
+showSplash();
+window.TLApp = { showSplash, dismissSplash, openHelp, closeHelp, enterReplay, exitReplay, showReplay };
+
 
 /* ═══ ?selfplay=N：全 UI 链路自博弈（人类路径 onCellClick + AI maybeAI）═══
  * 复现"蓝方卡死"类问题：人类侧自动点格，AI 走真实 setTimeout 回合；
