@@ -941,6 +941,11 @@ TL.W.AB_TIME_MS = 1e9;
   ok(killT >= TL.W.BOMB_KILL_BONUS - 30, '团长×炸弹 = 正分（拆弹奖励生效）' + killT.toFixed(1));
   const killP = ai._scoreCombat(sc, P('R', '排长'), P('B', BOMB));
   ok(killP > killT, '排长拆弹 > 团长拆弹（子越小拆弹越划算）' + killP.toFixed(1) + ' vs ' + killT.toFixed(1));
+  /* 10-28 用户棋感补充：拆弹门槛的边界在「师长」—— 师长以下（含旅长）都合算，
+   *   师长及以上不划算。锁死边界防止调参时悄悄越过。 */
+  ok(ai._scoreCombat(sc, P('R', '旅长'), P('B', BOMB)) > 0, '旅长拆弹 = 正分（师长以下都合算）');
+  ok(ai._scoreCombat(sc, P('R', '营长'), P('B', BOMB)) > 0, '营长拆弹 = 正分');
+  ok(ai._scoreCombat(sc, P('R', '师长'), P('B', BOMB)) < 0, '师长拆弹 = 负分（边界：师长及以上不划算）');
   const killS = ai._scoreCombat(sc, P('R', '司令'), P('B', BOMB));
   ok(killS < -TL.W.BOMB_KILL_BONUS * 2, '司令撞炸弹不得拆弹奖，维持深负 ' + killS.toFixed(1));
   ok(ai._scoreCombat(sc, P('R', '军长'), P('B', BOMB)) < 0, '军长撞炸弹同样深负');
