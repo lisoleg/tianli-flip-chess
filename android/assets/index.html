@@ -1576,6 +1576,15 @@ const W = {
    *   K=0.5 ⇒ 炸弹(220) 兑 团长(250)=+15 / 兑 营长(180)=-20 / 兑 司令(900)=+340。 */
   BOMB_TRADE: 0,         // 对称化后不再需要偏置
   BOMB_TRADE_K: 0.5,     // 按 MATERIAL_VALUE 差值加权
+  /* 10-28 用户棋感：团长贴着明炸弹不主动碰 = 愚蠢。旧口径下 团长×炸弹
+   *   = 0 + (220−250)×0.5 = **−15**，引擎把「拆掉全场最危险的子」当亏本买卖；
+   *   而炸弹能跟任何子同归于尽，司令/军长时刻被它盯着 —— 用小子拆弹
+   *   是标准好棋。BOMB_KILL_BONUS 只给**非炸弹**攻击方（拿炸弹换炸弹
+   *   还要赔上自己的追杀资源，不额外奖励），且**只给亏得起的小子**：
+   *   matval(atk) ≤ matval(炸弹)+BOMB_KILL_MAX_LOSS 才算拆弹，
+   *   否则司令(900)/军长(700)撞炸弹也领奖 ⇒ 把送子美化成战术。 */
+  BOMB_KILL_BONUS: 80,
+  BOMB_KILL_MAX_LOSS: 200,
   /* ⚠ 10-21 置 0（用户反馈⑦「太爱翻子」）：这条给**所有** reveal 加了一个平坦加分，
    *   最高 12×3 = 36 分，**直接加在 α-β 的根值上**。而实测同局面下 moves 的动作分
    *   本来就比 reveal 平均高 28.1 分 —— 36 > 28 ⇒ 这条足以把整条排序翻过来。
@@ -3006,12 +3015,28 @@ class HeuristicAI {
       if (isMine(tgt)) return isBomb(atk)
         ? { label: '炸雷', detail: '炸弹与地雷同归于尽，推进旗门' }
         : { label: '排雷', detail: '工兵挖掉一颗地雷，推进旗门' };
-      if (isBomb(atk) || isBomb(tgt)) return { label: '换子', detail: '「' + SHORT[atk.rank] + '」与「' + SHORT[tgt.rank] + '」同归于尽' };
+      if (isBomb(atk) || isBomb(tgt)) {
+        // 10-28：主动拿子碰掉敌方炸弹是拆威胁（评分已加 BOMB_KILL_BONUS），标签如实说
+        if (isBomb(tgt) && !isBomb(atk)) return { label: '拆炸弹', detail: '用「' + SHORT[atk.rank] + '」换掉炸弹，拆除全场最大威胁' };
+        return { label: '换子', detail: '「' + SHORT[atk.rank] + '」与「' + SHORT[tgt.rank] + '」同归于尽' };
+      }
       const av = mval(atk), dv = mval(tgt);
       if (av > dv) return { label: '吃子', detail: '吃掉对方「' + SHORT[tgt.rank] + '」，净赚 +' + (av - dv) };
       return { label: '拼子', detail: '与同级「' + SHORT[tgt.rank] + '」相拼，消耗对方子力' };
     }
-    if (isCamp(st.board, a.dst)) return { label: '占营', detail: '进入行营，明子不可被吃（防御要点）' };
+    if (isCamp(st.board, a.dst)) {
+      // 10-28：营→营挪动不是「占营」——它弃守了当前行营；从中营挪出去更是亏。
+      if (isCamp(st.board, a.src)) {
+        const [scx2, scy2] = unK(a.src), [dcx2, dcy2] = unK(a.dst);
+        const midSrc2 = scx2 === 2 && (scy2 === 3 || scy2 === 8);
+        const midDst2 = dcx2 === 2 && (dcy2 === 3 || dcy2 === 8);
+        if (midSrc2 && !midDst2) return { label: '弃中营', detail: '离开价值最高的中营去普通营，一般不划算' };
+        return { label: '转营', detail: '营间互跳，浪费步数' };
+      }
+      const [dcx3, dcy3] = unK(a.dst);
+      if (dcx3 === 2 && (dcy3 === 3 || dcy3 === 8)) return { label: '占中营', detail: '进入价值最高的中营，明子不可被吃（防御要点）' };
+      return { label: '占营', detail: '进入行营，明子不可被吃（防御要点）' };
+    }
     if (isEngineer(atk) && this._approachBonus(st, a.src, a.dst, side) > 0) return { label: '推进排雷', detail: '工兵逼近对方雷区' };
     const fa = this._flagApproach(st, a.src, side), fb = this._flagApproach(st, a.dst, side);
     if (fa < 0 && fb < fa) return { label: '逼近军旗', detail: '缩短与对方军旗的距离（扛旗路径）' };
@@ -3182,7 +3207,12 @@ class HeuristicAI {
         return v + (cleared + 1 >= 3 ? W.MINE_GATE_OPEN : 0);
       }
       // 双亡 = 我损失 atk、对方损失 dfn。**净收益必须按子力差算**（双边都算）
-      return W.BOMB_TRADE + (matval(dfn) - matval(atk)) * W.BOMB_TRADE_K;
+      // 10-28：非炸弹方拆掉敌方炸弹额外 +BOMB_KILL_BONUS（见 W 里注释）——
+      //   旧口径 团长×炸弹 = −15，AI 宁可蹲营也不拆弹。
+      //   门槛：小子（≤炸弹+200）才领拆弹奖，司令/军长撞炸弹维持全额罚。
+      const killBonus = (!isBomb(atk) && matval(atk) <= matval(dfn) + W.BOMB_KILL_MAX_LOSS)
+        ? W.BOMB_KILL_BONUS : 0;
+      return W.BOMB_TRADE + (matval(dfn) - matval(atk)) * W.BOMB_TRADE_K + killBonus;
     }
     // 新规则下非工兵/炸弹碰雷、小打大已不可达（canHit 在走法层就禁了），保留防御性评分
     if (isMine(dfn)) {
@@ -3266,11 +3296,16 @@ class HeuristicAI {
     const me = this._vw(st, view);
     const atk = st.cellPiece.get(a.src);
     let score = W.MOVE_FORWARD * 0.5 + this._zoneBias(st, a.src, a.dst, atk, view);
-    if (atk && isEngineer(atk)) score += this._approachBonus(st, a.src, a.dst, me);
-    if (atk && isBomb(atk)) score += this._bombHuntBonus(st, a.src, a.dst, me);
+    const srcCamp = atk ? isCamp(st.board, a.src) : false;
+    const dstCamp = atk ? isCamp(st.board, a.dst) : false;
+    // 10-28 用户棋感：工兵已坐在行营里、又挪去**另一个**行营 —— 这不是
+    //   「推进排雷」，是原地打转。营→营不产生任何逼近/追杀导向，
+    //   否则 _approachBonus(34)/_bombHuntBonus 会把 JITTER_PEN(38) 倒贴回来，
+    //   出现「从中营溜达出去换个营还赚分」的怪棋。
+    const campToCamp = srcCamp && dstCamp;
+    if (atk && isEngineer(atk) && !campToCamp) score += this._approachBonus(st, a.src, a.dst, me);
+    if (atk && isBomb(atk) && !campToCamp) score += this._bombHuntBonus(st, a.src, a.dst, me);
     if (atk) {
-      const srcCamp = isCamp(st.board, a.src);
-      const dstCamp = isCamp(st.board, a.dst);
       const cf = campFactor(st);
       // 开局抢地：从营外一步进空营（营内明子不可吃）。
       // 只认"营外→营内"，营间互跳不加分，防止空营来回穿梭刷分导致僵局
@@ -3305,9 +3340,16 @@ class HeuristicAI {
             (isBomb(atk) && this._bombHuntBonus(st, a.src, a.dst, me) > 0)) pen *= 0.35;
         score -= pen;
       }
-      // 营↔营空挪：两个行营之间无意义互跳（已走到营里又被吸到隔壁空营，浪费步数）
-      if (srcCamp && dstCamp && !st.cellPiece.get(a.dst)) {
-        score -= W.CAMP_JITTER_PEN * cf;
+      // 营↔营空挪：两个行营之间无意义互跳（已走到营里又被吸到隔壁空营，浪费步数）。
+      //   10-28：弃**中营**去普通营要额外赔上 EVAL_CAMP_CENTER 的静态损失 ——
+      //   中营是全场价值最高的行营（控制两条铁路走廊），坐稳别乱挪（用户棋感）。
+      if (campToCamp && !st.cellPiece.get(a.dst)) {
+        let jit = W.CAMP_JITTER_PEN;
+        const [scx, scy] = unK(a.src), [dcx, dcy] = unK(a.dst);
+        const midSrc = scx === 2 && (scy === 3 || scy === 8);
+        const midDst = dcx === 2 && (dcy === 3 || dcy === 8);
+        if (midSrc && !midDst) jit += W.EVAL_CAMP_CENTER;
+        score -= jit * cf;
       }
       // 大子走位要"藏"：司令/军长/师长别站铁路直线（暴露给炸弹/远撞）。
       // 小权重只破平局，不弃铁路机动；残局（暗子少）威胁已明，不再避铁路

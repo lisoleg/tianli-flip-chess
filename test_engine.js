@@ -934,6 +934,17 @@ TL.W.AB_TIME_MS = 1e9;
   ok(ai._scoreCombat(sc, P('R', BOMB), P('B', '排长')) < 0,
      '炸弹兑排长 = 负分（炸弹很宝贵，只兑团长以上）');
 
+  /* 10-28 用户棋感②：团长贴着明炸弹要主动碰（拆威胁）。
+   *   旧口径 团长×炸弹 = (220−250)×0.5 = −15，AI 永远不拆弹。
+   *   新口径：小子拆弹 +BOMB_KILL_BONUS；司令/军长撞炸弹不领奖（送子不是战术）。 */
+  const killT = ai._scoreCombat(sc, P('R', '团长'), P('B', BOMB));
+  ok(killT >= TL.W.BOMB_KILL_BONUS - 30, '团长×炸弹 = 正分（拆弹奖励生效）' + killT.toFixed(1));
+  const killP = ai._scoreCombat(sc, P('R', '排长'), P('B', BOMB));
+  ok(killP > killT, '排长拆弹 > 团长拆弹（子越小拆弹越划算）' + killP.toFixed(1) + ' vs ' + killT.toFixed(1));
+  const killS = ai._scoreCombat(sc, P('R', '司令'), P('B', BOMB));
+  ok(killS < -TL.W.BOMB_KILL_BONUS * 2, '司令撞炸弹不得拆弹奖，维持深负 ' + killS.toFixed(1));
+  ok(ai._scoreCombat(sc, P('R', '军长'), P('B', BOMB)) < 0, '军长撞炸弹同样深负');
+
   /* P0-1：搜索必须把「已经赢了」和「只是领先」分开。
    *   Python 端旧实现 `if (winner||draw||depth==0) return evaluate(...)` 把终局
    *   判定整个吞掉了（后面那两行 winner 判定是永远到不了的死代码）。
@@ -1108,6 +1119,53 @@ TL.W.AB_TIME_MS = 1e9;
      leaveScore.toFixed(0) + ' + ' + enterScore.toFixed(0) + ' = ' +
      (leaveScore + enterScore).toFixed(0) + ' < 0)');
   ok(TL.isCamp(sB.board, "1,2") && TL.isCamp(sB.board, "2,3"), '用例前提：两段端点都确实是行营');
+}
+
+/* 7)⑩ 10-28 用户棋感①：工兵坐在**中营**里、又挪去另一个营 —— 必须深亏。
+ *   旧口径只罚 JITTER(38)，而 _approachBonus(34) 往返倒贴，中营的静态价值
+ *   （EVAL_CAMP_CENTER）又只在搜索层体现 ⇒ 出现「弃中营换个营还赚」的怪棋，
+ *   且思路标签误标「占营」。修后：营→营不给逼近导向；弃中营加罚 CENTER；
+ *   标签如实说「弃中营/转营」，营外进中营才叫「占中营」。 */
+{
+  const mkC = (src) => {
+    const st = newState(demoLayout(), 60);
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    st.phase = 'PLAY'; st.currentSide = 'R';
+    let placed = 0;
+    for (const c of st.board.cells) {
+      if (placed >= 16) break;
+      if (st.cellPiece.get(c) || c === '1,2' || c === '2,3' || c === '3,2' || c === '1,3') continue;
+      st.cellPiece.set(c, P(placed % 2 ? 'B' : 'R', '排长'));
+      placed++;
+    }
+    st.cellPiece.set(src, P('R', '工兵'));
+    st.cellRevealed.set(src, true);
+    return st;
+  };
+  const ai = new TL.HeuristicAI('R', mulberry32(9), 0);
+  const sMid = mkC('2,3');
+  const toFront = ai._scorePlainMove(sMid, { kind: 'move', src: '2,3', dst: '1,2' }, 'R');
+  const toBack  = ai._scorePlainMove(sMid, { kind: 'move', src: '2,3', dst: '3,2' }, 'R');
+  // 理论基线 = MOVE_FORWARD×0.5 − (JITTER + CENTER)；zoneBias 在该局面 ≈ 0
+  const floor = TL.W.MOVE_FORWARD * 0.5 - (TL.W.CAMP_JITTER_PEN + TL.W.EVAL_CAMP_CENTER);
+  ok(toFront <= floor + 1, '工兵弃中营 → 前排营 = 深亏 ' + toFront.toFixed(0) +
+     '（基线 ' + floor.toFixed(0) + '，JITTER+CENTER 全额罚）');
+  ok(toBack <= floor + 1, '工兵弃中营 → 后排营同样深亏 ' + toBack.toFixed(0));
+  ok(ai._actionTag(sMid, { kind: 'move', src: '2,3', dst: '1,2' }).label === '弃中营',
+     '思路标签：弃中营（不得再误标「占营」）');
+  const sOut = mkC('1,3');
+  ok(ai._actionTag(sOut, { kind: 'move', src: '1,3', dst: '2,3' }).label === '占中营',
+     '思路标签：营外进中营 = 占中营');
+  // 营→营不得吃到逼近导向：在 (0,2) 放一颗明雷 —— 没有门槛时 工兵(2,3)→(1,2)
+  //   会拿到 approach=(3-1)×34=+68，足以倒贴 JITTER+CENTER 罚分。门槛必须拦住它。
+  const sMine = mkC('2,3');
+  sMine.cellPiece.set('0,2', P('B', MINE));
+  sMine.cellRevealed.set('0,2', true);
+  const gated = ai._scorePlainMove(sMine, { kind: 'move', src: '2,3', dst: '1,2' }, 'R');
+  // 无门槛时该步会拿到 approach=(3−1)×34=+68 → 变成 +25 的「好棋」；
+  // 门槛生效 ⇒ 即便 zoneBias 有 ±15 噪声也必须停在深亏区（-25 以下）。
+  ok(gated <= floor + 15, '营→营不吃逼近导向：明雷在侧仍深亏 ' + gated.toFixed(0) +
+     '（若 approach 泄漏会变成 ≈+25）');
 }
 
 /* 6)⑥ 工兵豁免：带着排雷推进价值出营仍应是正收益（否则残局没人去挖雷） */
