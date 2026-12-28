@@ -902,7 +902,7 @@ function showReplay(idx) {
   idx = Math.max(0, Math.min(snaps.length - 1, idx));
   G.replay.idx = idx;
   const s = snaps[idx];
-  G.st = s.st;
+  G.st = cloneState(s.st);      // 快照只读：绝不把快照对象直接交给会就地改写的对局主状态
   G.lastKey = s.lastKey; G.lastSrc = s.lastSrc; G.popKey = s.popKey;
   G.sel = null; G.dests.clear();
   render();
@@ -1049,7 +1049,7 @@ function maybeAI() {
     const who = (G.watch && st2.currentSide === 'R') ? G.aiRed : G.ai;
     const a = who.choose(st2);
     const rc = who.lastChoice;
-    if (!a) { G.busy = false; st2.winner = st2.currentSide === 'R' ? 'B' : 'R'; finish(); return; }
+    if (!a) { G.busy = false; G.thinking = null; st2.winner = st2.currentSide === 'R' ? 'B' : 'R'; render(); finish(); return; }
     G.busy = false;
     doAction(a, rc);
     if (!G.st.winner && !G.st.draw) maybeAI();
@@ -1098,6 +1098,7 @@ $('btnLevel').addEventListener('click', () => {
   $('btnLevel').textContent = LEVELS[G.level].name;
   $('modeTitle').textContent = '翻翻棋-' + LEVELS[G.level].name;
   G.ai.temperature = LEVELS[G.level].temp;
+  if (G.aiRed) G.aiRed.temperature = LEVELS[G.level].temp;   // 观战双 AI 同步难度
   toast('难度：' + LEVELS[G.level].name);
 });
 $('btnWatch').addEventListener('click', () => {
@@ -1129,7 +1130,7 @@ $('btnThink').addEventListener('click', () => {
 
 /* ══════════════ 使用说明 / 开屏广告 / 复盘按钮 ══════════════ */
 function openHelp() {
-  G.aiToken++; G.busy = false;       // 阅读说明期间暂停 AI 回合，关闭后恢复
+  G.aiToken++; G.busy = false; G.thinking = null;   // 阅读说明期间暂停 AI 回合，关闭后恢复
   $('helpOverlay').classList.add('show');
 }
 function closeHelp() {

@@ -1053,27 +1053,52 @@ function onMineCleared(st, side) {
 /* 残局死局裁决：双方都无工兵且无炸弹 → 谁都清不动对方旗区的雷，扛旗之路彻底封死。
  * 若此时双方旗区的 3 雷都还在（任一方旗门已开则仍可用走子扛旗决胜），
  * 按「子力总和」直接判胜，子和相等判和。避免无意义的空走把局面拖到判和线。 */
+/* 17 轮核心修复：旧实现遍历 cellPiece 直接读**暗子** rank 算排雷能力与子力总和，
+ *   与第 4/11 轮建立的不变量（hiddenPool / _modalPiece / _softTargets /
+ *   _winningStructure 全用公开信息）正面冲突。搜索每步调它 600+ 次，等于给 AI
+ *   开了「暗子里还有没有工兵/炸弹、暗子总子力谁高」的天眼；真人端也会凭暗子身份
+ *   宣布胜负，双方无从解释。
+ *
+ *   公开信息下的**等价**推导（不读任何暗子身份，真实对局结论与旧版逐局一致）：
+ *     - 双方工兵 3 + 炸弹 2 = 5 枚/方，共 10 枚排雷/炸雷资源；
+ *     - 若明子与 st.dead 尚未观测齐这 10 枚，暗格中必至少还剩一枚 ⇒ 至少一方
+ *       仍能排雷 ⇒ **绝不裁决**（也无需知道它属于谁，不偷看）；
+ *     - 10 枚全部已观测 ⇒ 双方确定都失去排雷能力，此时「明子真实子力 +
+ *       hiddenPool 暗子期望子力」全为公开量，而 hiddenPool 的暗子 multiset
+ *       在真实对局中恒等于实际暗子 multiset ⇒ 裁决精确且零开图。 */
 function checkStrengthWin(st) {
   if (st.winner || st.draw) return;
-  let rClear = false, bClear = false;
-  for (const p of st.cellPiece.values()) {
+  if (st.blueMinesCleared >= 3 || st.redMinesCleared >= 3) return;   // 旗门已开 → 可扛旗决胜
+  let rSum = 0, bSum = 0, rClear = false, bClear = false, dark = 0, revClear = 0;
+  for (const [c, p] of st.cellPiece) {
     if (!p) continue;
+    if (!st.cellRevealed.get(c)) { dark++; continue; }
     if (p.rank === ENGINEER || p.rank === BOMB) {
+      revClear++;
       if (p.side === 'R') rClear = true; else bClear = true;
     }
+    const v = pieceValue(p);
+    if (p.side === 'R') rSum += v; else bSum += v;
   }
-  if (rClear || bClear) return;                        // 至少一方还能排雷/炸雷 → 继续
-  if (st.blueMinesCleared >= 3 || st.redMinesCleared >= 3) return; // 旗门已开 → 继续
-
-  let rSum = 0, bSum = 0;
-  for (const p of st.cellPiece.values()) {
-    if (!p) continue;
-    if (p.side === 'R') rSum += pieceValue(p); else bSum += pieceValue(p);
+  if ((!rClear || !bClear) && dark > 0) {
+    let deadClear = 0;
+    for (const [S, rk] of (st.dead || [])) if (rk === ENGINEER || rk === BOMB) deadClear++;
+    // 10 枚排雷/炸雷资源尚有未观察者 ⇒ 暗格中必还有 ⇒ 不能裁决
+    if (deadClear + revClear < 10) return;
+    // 10 枚全部已观测 ⇒ 暗格中绝无工兵/炸弹；暗子子力按公开池的期望计
+    const pool = hiddenPool(st);
+    for (const rk of RANK_ORDER) {
+      const v = pieceValue(P('R', rk));
+      rSum += (pool.R[rk] || 0) * v;
+      bSum += (pool.B[rk] || 0) * v;
+    }
   }
+  if (rClear || bClear) return;
   if (rSum > bSum) { st.winner = 'R'; st.winReason = 'strength'; }
   else if (bSum > rSum) { st.winner = 'B'; st.winReason = 'strength'; }
   else { st.draw = true; st.winReason = 'draw'; }
 }
+const checkSearchStrengthWin = checkStrengthWin;   // 兼容别名（搜索与规则现已同源）
 
 function endOfTurn(st) {
   if (st.winner || st.draw) return true;
@@ -1957,6 +1982,9 @@ class HeuristicAI {
     if (!cands.length) return null;
     let acc = 0, tot = 0;
     for (const [S, rk, p] of cands) {
+      /* 机会节点每份样本都会跑一次完整子树：预算到点必须立刻止损，
+       * 否则根层 3+4 个样本 × 深搜能把 280ms 硬预算拖到秒级。 */
+      if (Date.now() > this._deadline) { this._aborted = true; break; }
       const hypo = P(S, rk);
       /* 条件世界（整盘一致）：只把这一格换成 hypo 而其余暗格保留真值会让
        * 明子计数超出编制（排长 4>3），hiddenPool 直接降级。 */
@@ -2143,7 +2171,7 @@ class HeuristicAI {
        * 的混合，横向比较毫无意义。直接停手，把"本层不完整"这个事实交给 choose。
        * （旧实现会把整个候选表跑完 —— 12 个候选 × 克隆+估值，实测单步能跑到
        *   预算的 2 倍，等于白烧一半时间在一条注定要丢弃的层上。） */
-      if (this._aborted) break;
+      if (this._aborted || Date.now() > this._deadline) { this._aborted = true; break; }
       let s;
       if (a.kind === 'reveal') {
         const ev = this._revealExpected(st, side, a, depth);
@@ -2555,7 +2583,10 @@ class HeuristicAI {
      *    让叶子理解"AI 在该局面下想做什么"——但只在根层/终止时启用，避免破坏 α-β 剪枝
      *    系数 EVAL_ACTION_TIE=0.02 → 典型 best 200 × 0.02 = 4 分，比旗暴露 180 小
      *    早期注：曾用 60 次 _scoreRaw 全调，破坏 α-β 剪枝让每步撞时间预算 */
-    if (tieAction) {
+    if (tieAction && W.EVAL_ACTION_TIE) {
+      // 17 轮修：系数为 0 时整块都是零收益空转（实测 _evaluate(true) 2.6× 慢于
+      // _evaluate(false)，而 _quiesce 每个 q=0 叶子与 _ab 预算耗尽都调注入版）。
+      // 守卫前移，避免为乘以 0 去跑 legalActions + 全部 _scoreRaw。
       // 「我方在该局面下能做出的最好一手」折进叶子 —— 这正是 Python 端 _score_raw 的
       // 8 条策略（吃子/进营/冲旗/保雷/位置/翻牌 EV…）；接进叶子后搜索才是在"强评估"上
       // 展开，而不是在纯静态子力上短视加深。
@@ -3029,12 +3060,13 @@ class HeuristicAI {
     const dfn = st.cellPiece.get(a.dst);
     const revDst = st.cellRevealed.get(a.dst);
 
-    if (dfn && isFlag(dfn) && dfn.side !== side) {
+    if (!dfn) return this._scorePlainMove(st, a, side);      // 空格（明/暗）都是普通移动
+    // 未翻开的棋子不可碰：必须先于扛旗判定，防止给「打暗旗」这个非法动作打 +1e6
+    if (!revDst) return W.EAT_LOSE_PENALTY;
+    if (isFlag(dfn) && dfn.side !== side) {
       const cleared = side === 'R' ? st.blueMinesCleared : st.redMinesCleared;
       return cleared === 3 ? W.FLAG_CAPTURE : -1e6;
     }
-    if (!dfn) return this._scorePlainMove(st, a, side);      // 空格（明/暗）都是普通移动
-    if (!revDst) return W.EAT_LOSE_PENALTY;                // 未翻开的棋子不可碰（规则已禁，防御性）
     return this._scoreCombat(st, atk, dfn, side);
   }
 
@@ -3542,7 +3574,7 @@ const API = {
   K, unK, mulberry32, shuffle,
   P, isBomb, isMine, isFlag, isEngineer, isMovable, pieceValue, mval,
   makeBoard, isCamp, isRail,
-  newState, initialSetup, legalActions, applyAction, endOfTurn, combat, checkStrengthWin,
+  newState, initialSetup, legalActions, applyAction, endOfTurn, combat, checkStrengthWin, checkSearchStrengthWin,
   demoLayout, HeuristicAI, W, playMatch, pieceInventory, cloneState, hiddenPool, makeBelief, INFO_WEIGHT,
 };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
@@ -3934,7 +3966,7 @@ function showReplay(idx) {
   idx = Math.max(0, Math.min(snaps.length - 1, idx));
   G.replay.idx = idx;
   const s = snaps[idx];
-  G.st = s.st;
+  G.st = cloneState(s.st);      // 快照只读：绝不把快照对象直接交给会就地改写的对局主状态
   G.lastKey = s.lastKey; G.lastSrc = s.lastSrc; G.popKey = s.popKey;
   G.sel = null; G.dests.clear();
   render();
@@ -4081,7 +4113,7 @@ function maybeAI() {
     const who = (G.watch && st2.currentSide === 'R') ? G.aiRed : G.ai;
     const a = who.choose(st2);
     const rc = who.lastChoice;
-    if (!a) { G.busy = false; st2.winner = st2.currentSide === 'R' ? 'B' : 'R'; finish(); return; }
+    if (!a) { G.busy = false; G.thinking = null; st2.winner = st2.currentSide === 'R' ? 'B' : 'R'; render(); finish(); return; }
     G.busy = false;
     doAction(a, rc);
     if (!G.st.winner && !G.st.draw) maybeAI();
@@ -4130,6 +4162,7 @@ $('btnLevel').addEventListener('click', () => {
   $('btnLevel').textContent = LEVELS[G.level].name;
   $('modeTitle').textContent = '翻翻棋-' + LEVELS[G.level].name;
   G.ai.temperature = LEVELS[G.level].temp;
+  if (G.aiRed) G.aiRed.temperature = LEVELS[G.level].temp;   // 观战双 AI 同步难度
   toast('难度：' + LEVELS[G.level].name);
 });
 $('btnWatch').addEventListener('click', () => {
@@ -4161,7 +4194,7 @@ $('btnThink').addEventListener('click', () => {
 
 /* ══════════════ 使用说明 / 开屏广告 / 复盘按钮 ══════════════ */
 function openHelp() {
-  G.aiToken++; G.busy = false;       // 阅读说明期间暂停 AI 回合，关闭后恢复
+  G.aiToken++; G.busy = false; G.thinking = null;   // 阅读说明期间暂停 AI 回合，关闭后恢复
   $('helpOverlay').classList.add('show');
 }
 function closeHelp() {

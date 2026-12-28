@@ -222,6 +222,8 @@ TL.W.AB_TIME_MS = 1e9;
   st.cellPiece.set(TL.K(4,0), { side: 'R', rank: '连长' });   // 3
   st.cellPiece.set(TL.K(0,1), { side: 'B', rank: '排长' });   // 2
   st.cellPiece.set(TL.K(1,0), { side: 'B', rank: '工兵' });   // 还有工兵
+  // 17 轮：规则级裁决已改为纯公开信息，手构造残局必须显式标为已翻明
+  for (const c of st.board.cells) if (st.cellPiece.get(c)) st.cellRevealed.set(c, true);
   TL.checkStrengthWin(st);
   ok(st.winner === null && !st.draw, '任一方还有工兵/炸弹时不按子力裁决');
   st.cellPiece.set(TL.K(1,0), { side: 'B', rank: '排长' });
@@ -1028,11 +1030,14 @@ TL.W.AB_TIME_MS = 1e9;
   const rv = legalActions(s1, 'R').filter(a => a.kind === 'reveal').map(a => a.target);
   ok(rv.includes('0,0'), 'PLAY 阶段可翻**任意**暗雷（无距离限制）→ 隐藏敌雷不是死锁源');
 
+  const revealAll = st => { for (const c of st.board.cells) if (st.cellPiece.get(c)) st.cellRevealed.set(c, true); };
+
   // ② 唯一真死锁：双方均无工兵/炸弹 → 必须裁决
   const s2 = mkEmpty('R');
   s2.cellPiece.set('0,0', P('R', '司令'));
   s2.cellPiece.set('1,0', P('B', '排长'));
   s2.cellPiece.set('0,1', P('B', MINE));
+  revealAll(s2);
   TL.checkStrengthWin(s2);
   ok(s2.winner === 'R' && s2.winReason === 'strength',
      '双方均无工兵/炸弹 → 按子力裁决（唯一的规则级死锁，现有判据正好覆盖）');
@@ -1043,6 +1048,7 @@ TL.W.AB_TIME_MS = 1e9;
   s3.cellPiece.set('1,0', P('B', '排长'));
   s3.cellPiece.set('0,1', P('B', MINE));
   s3.cellPiece.set('2,0', P('R', BOMB));
+  revealAll(s3);
   TL.checkStrengthWin(s3);
   ok(!s3.winner && !s3.draw, '任一方仍有炸弹 → 不得裁决（排雷能力没归零）');
 
@@ -1051,6 +1057,7 @@ TL.W.AB_TIME_MS = 1e9;
   s4.cellPiece.set('0,0', P('R', '排长'));     // 子力反而更低
   s4.cellPiece.set('1,0', P('B', '司令'));
   s4.blueMinesCleared = 3;
+  revealAll(s4);
   TL.checkStrengthWin(s4);
   ok(!s4.winner && !s4.draw, '旗门已开 → 绝不按子力裁决');
 
@@ -1602,6 +1609,58 @@ TL.W.AB_TIME_MS = 1e9;
 
   ok(on, `BOMB_HUNT_K=20 时炸弹朝敌明司令推进（d0=${d0}）`);
   ok(saved === 20, `默认标定值应为 20（实测 ${saved}）`);
+}
+
+/* ── 17 轮 #1：checkStrengthWin 不得读暗子身份（公开信息等价裁决）────────── */
+{
+  const mk = (perm) => {
+    const st = newState(demoLayout(), 150);
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    st.phase = 'PLAY';
+    st.cellPiece.set('0,0', P('R', '司令')); st.cellRevealed.set('0,0', true);
+    st.cellPiece.set('0,1', P('B', '排长')); st.cellRevealed.set('0,1', true);
+    const hidden = perm
+      ? [P('B','团长'), P('R','营长'), P('B','连长'), P('R','排长')]
+      : [P('R','营长'), P('B','排长'), P('R','团长'), P('B','连长')];
+    ['4,0','4,1','4,2','4,3'].forEach((c, i) => st.cellPiece.set(c, hidden[i]));
+    // 10 枚工兵/炸弹已全部公开阵亡
+    for (const S of ['R','B']) for (let i = 0; i < 3; i++) st.dead.push([S, '工兵']);
+    for (const S of ['R','B']) for (let i = 0; i < 2; i++) st.dead.push([S, '炸弹']);
+    return st;
+  };
+  const a = mk(false), b = mk(true);
+  TL.checkStrengthWin(a); TL.checkStrengthWin(b);
+  ok(a.winner === 'R' && b.winner === 'R' && a.winReason === 'strength',
+     '暗格身份置换不改变子力裁决结论（零开图）');
+  const s = newState(demoLayout(), 150);
+  for (const c of s.board.cells) { s.cellPiece.set(c, null); s.cellRevealed.set(c, false); }
+  s.phase = 'PLAY';
+  s.cellPiece.set('0,0', P('R', '司令')); s.cellRevealed.set('0,0', true);
+  s.cellPiece.set('0,1', P('B', '排长')); s.cellRevealed.set('0,1', true);
+  s.cellPiece.set('4,0', P('B', '工兵'));   // 暗工兵，AI 不应知晓
+  TL.checkStrengthWin(s);
+  ok(!s.winner && !s.draw, '尚有未观测工兵/炸弹时绝不裁决（不偷看它属哪一方）');
+}
+
+/* ── 17 轮 #2：暗旗非法攻击不得拿扛旗分 ──────────────────────────────────── */
+{
+  const st = newState(demoLayout(), 60);
+  for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+  st.phase = 'PLAY'; st.currentSide = 'R'; st.blueMinesCleared = 3;
+  st.cellPiece.set('4,5', P('R', '工兵')); st.cellRevealed.set('4,5', true);
+  st.cellPiece.set('4,6', P('B', FLAG));   // 未翻明
+  const ai = new TL.HeuristicAI('R', mulberry32(1), 0);
+  const sc = ai._scoreRaw(st, { kind: 'move', src: '4,5', dst: '4,6' }, 'R');
+  ok(sc === TL.W.EAT_LOSE_PENALTY, `攻击暗旗不得给 FLAG_CAPTURE（实测 ${sc}）`);
+}
+
+/* ── 17 轮 #3：EVAL_ACTION_TIE=0 时注入分支彻底短路 ──────────────────────── */
+{
+  const st = newState(demoLayout(), 60);
+  initialSetup(st, mulberry32(77)); st.phase = 'PLAY';
+  const ai = new TL.HeuristicAI('R', mulberry32(1), 0);
+  ok(TL.W.EVAL_ACTION_TIE === 0 && Math.abs(ai._evaluate(st, true) - ai._evaluate(st, false)) < 1e-9,
+     '注入关闭时 _evaluate(true/false) 逐点相等且不再空转 _scoreRaw');
 }
 
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');
