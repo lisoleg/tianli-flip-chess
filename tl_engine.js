@@ -1064,6 +1064,11 @@ const W = {
    *   否则司令(900)/军长(700)撞炸弹也领奖 ⇒ 把送子美化成战术。 */
   BOMB_KILL_BONUS: 80,
   BOMB_KILL_MAX_LOSS: 200,
+  /* 12-29 用户棋感：工兵是全盘唯一排雷资源、极其稀缺宝贵，建议「工兵扫雷」却把它
+   *   送进已明敌炸弹的一步射程 = 下一手被同归于尽换掉，排雷能力直接归零。
+   *   动作分上给明确负分压住逼近雷区的 +34 导向；行营（明子不可吃）与主动拆弹
+   *   （吃炸弹本体、双方同归于尽）不适用。 */
+  ENG_BOMB_DANGER: 130,
   /* ⚠ 10-21 置 0（用户反馈⑦「太爱翻子」）：这条给**所有** reveal 加了一个平坦加分，
    *   最高 12×3 = 36 分，**直接加在 α-β 的根值上**。而实测同局面下 moves 的动作分
    *   本来就比 reveal 平均高 28.1 分 —— 36 > 28 ⇒ 这条足以把整条排序翻过来。
@@ -2564,14 +2569,33 @@ class HeuristicAI {
     const dfn = st.cellPiece.get(a.dst);
     const revDst = st.cellRevealed.get(a.dst);
 
-    if (!dfn) return this._scorePlainMove(st, a, side);      // 空格（明/暗）都是普通移动
+    let s;
+    if (!dfn) s = this._scorePlainMove(st, a, side);         // 空格（明/暗）都是普通移动
     // 未翻开的棋子不可碰：必须先于扛旗判定，防止给「打暗旗」这个非法动作打 +1e6
-    if (!revDst) return W.EAT_LOSE_PENALTY;
-    if (isFlag(dfn) && dfn.side !== side) {
+    else if (!revDst) s = W.EAT_LOSE_PENALTY;
+    else if (isFlag(dfn) && dfn.side !== side) {
       const cleared = side === 'R' ? st.blueMinesCleared : st.redMinesCleared;
-      return cleared === 3 ? W.FLAG_CAPTURE : -1e6;
+      s = cleared === 3 ? W.FLAG_CAPTURE : -1e6;
+    } else s = this._scoreCombat(st, atk, dfn, side);
+    // 工兵进明炸弹射程：复用合法走法口径（公路 1 格 + 铁路直进），行营免疫
+    if (W.ENG_BOMB_DANGER && a.kind === 'move' && atk && isEngineer(atk)
+        && !isCamp(st.board, a.dst) && this._bombReachHas(st, a.dst, side)) {
+      s -= W.ENG_BOMB_DANGER;
     }
-    return this._scoreCombat(st, atk, dfn, side);
+    return s;
+  }
+
+  /* 敌方「已翻明」炸弹下一手能否打到 cell（纯公开信息，不读暗子） */
+  _bombReachHas(st, cell, view) {
+    const opp = this._vw(st, view) === 'R' ? 'B' : 'R';
+    for (const [c, p] of st.cellPiece) {
+      if (!p || p.side !== opp || !isBomb(p) || !st.cellRevealed.get(c)) continue;
+      if (c === cell) continue;     // 吃炸弹本体属主动拆弹，非「落进射程」
+      const tmp = [];
+      movesFrom(st, opp, c, p, tmp);
+      for (const m of tmp) if (m.dst === cell) return true;
+    }
+    return false;
   }
 
   /* 我方还有「排雷能力」吗？（明面工兵存活，或暗格里还有期望 ≥0.5 个工兵）
@@ -3093,7 +3117,7 @@ const API = {
   RANK_VALUE, PIECE_SETUP, PIECE_MAX, RANK_ORDER, SHORT, SIDE_CN,
   BOMB, MINE, FLAG, ENGINEER,
   K, unK, mulberry32, shuffle,
-  P, isBomb, isMine, isFlag, isEngineer, isMovable, pieceValue, mval,
+  P, isBomb, isMine, isFlag, isEngineer, isMovable, pieceValue, mval, MATERIAL_VALUE,
   makeBoard, isCamp, isRail,
   newState, initialSetup, legalActions, applyAction, endOfTurn, combat, checkStrengthWin, checkSearchStrengthWin,
   demoLayout, HeuristicAI, W, playMatch, pieceInventory, cloneState, hiddenPool, makeBelief, INFO_WEIGHT,

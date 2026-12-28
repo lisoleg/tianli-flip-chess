@@ -286,14 +286,16 @@ background:linear-gradient(165deg,var(--blue-a),var(--blue-b));
   padding:5px 9px 6px;border-radius:8px;text-align:left;
   background:rgba(14,20,32,.86);border:1px solid rgba(90,140,220,.42);
   font-size:10.5px;line-height:1.45;color:#cdd9ef;
-  display:none;max-height:88px;overflow:auto;
+  display:none;max-height:118px;overflow:auto;
   box-shadow:0 3px 12px rgba(0,0,0,.4);
 }
 .reasonlog.show{display:block}
 .reasonlog .rt{color:#7fb0ff;font-weight:700;font-size:10.5px;letter-spacing:.3px}
+.reasonlog .rtadv{color:#9ff0b4}
 .reasonlog .rc{color:#9ff0b4;font-weight:600}
 .reasonlog .rl{color:#ffd35a;font-weight:700}
 .reasonlog .ralt{color:#98a2b6}
+.reasonlog .rsep{height:1px;background:rgba(120,160,220,.28);margin:4px 0}
 
 .overlay{
   position:absolute;inset:0;z-index:20;
@@ -1592,6 +1594,11 @@ const W = {
    *   否则司令(900)/军长(700)撞炸弹也领奖 ⇒ 把送子美化成战术。 */
   BOMB_KILL_BONUS: 80,
   BOMB_KILL_MAX_LOSS: 200,
+  /* 12-29 用户棋感：工兵是全盘唯一排雷资源、极其稀缺宝贵，建议「工兵扫雷」却把它
+   *   送进已明敌炸弹的一步射程 = 下一手被同归于尽换掉，排雷能力直接归零。
+   *   动作分上给明确负分压住逼近雷区的 +34 导向；行营（明子不可吃）与主动拆弹
+   *   （吃炸弹本体、双方同归于尽）不适用。 */
+  ENG_BOMB_DANGER: 130,
   /* ⚠ 10-21 置 0（用户反馈⑦「太爱翻子」）：这条给**所有** reveal 加了一个平坦加分，
    *   最高 12×3 = 36 分，**直接加在 α-β 的根值上**。而实测同局面下 moves 的动作分
    *   本来就比 reveal 平均高 28.1 分 —— 36 > 28 ⇒ 这条足以把整条排序翻过来。
@@ -3092,14 +3099,33 @@ class HeuristicAI {
     const dfn = st.cellPiece.get(a.dst);
     const revDst = st.cellRevealed.get(a.dst);
 
-    if (!dfn) return this._scorePlainMove(st, a, side);      // 空格（明/暗）都是普通移动
+    let s;
+    if (!dfn) s = this._scorePlainMove(st, a, side);         // 空格（明/暗）都是普通移动
     // 未翻开的棋子不可碰：必须先于扛旗判定，防止给「打暗旗」这个非法动作打 +1e6
-    if (!revDst) return W.EAT_LOSE_PENALTY;
-    if (isFlag(dfn) && dfn.side !== side) {
+    else if (!revDst) s = W.EAT_LOSE_PENALTY;
+    else if (isFlag(dfn) && dfn.side !== side) {
       const cleared = side === 'R' ? st.blueMinesCleared : st.redMinesCleared;
-      return cleared === 3 ? W.FLAG_CAPTURE : -1e6;
+      s = cleared === 3 ? W.FLAG_CAPTURE : -1e6;
+    } else s = this._scoreCombat(st, atk, dfn, side);
+    // 工兵进明炸弹射程：复用合法走法口径（公路 1 格 + 铁路直进），行营免疫
+    if (W.ENG_BOMB_DANGER && a.kind === 'move' && atk && isEngineer(atk)
+        && !isCamp(st.board, a.dst) && this._bombReachHas(st, a.dst, side)) {
+      s -= W.ENG_BOMB_DANGER;
     }
-    return this._scoreCombat(st, atk, dfn, side);
+    return s;
+  }
+
+  /* 敌方「已翻明」炸弹下一手能否打到 cell（纯公开信息，不读暗子） */
+  _bombReachHas(st, cell, view) {
+    const opp = this._vw(st, view) === 'R' ? 'B' : 'R';
+    for (const [c, p] of st.cellPiece) {
+      if (!p || p.side !== opp || !isBomb(p) || !st.cellRevealed.get(c)) continue;
+      if (c === cell) continue;     // 吃炸弹本体属主动拆弹，非「落进射程」
+      const tmp = [];
+      movesFrom(st, opp, c, p, tmp);
+      for (const m of tmp) if (m.dst === cell) return true;
+    }
+    return false;
   }
 
   /* 我方还有「排雷能力」吗？（明面工兵存活，或暗格里还有期望 ≥0.5 个工兵）
@@ -3621,7 +3647,7 @@ const API = {
   RANK_VALUE, PIECE_SETUP, PIECE_MAX, RANK_ORDER, SHORT, SIDE_CN,
   BOMB, MINE, FLAG, ENGINEER,
   K, unK, mulberry32, shuffle,
-  P, isBomb, isMine, isFlag, isEngineer, isMovable, pieceValue, mval,
+  P, isBomb, isMine, isFlag, isEngineer, isMovable, pieceValue, mval, MATERIAL_VALUE,
   makeBoard, isCamp, isRail,
   newState, initialSetup, legalActions, applyAction, endOfTurn, combat, checkStrengthWin, checkSearchStrengthWin,
   demoLayout, HeuristicAI, W, playMatch, pieceInventory, cloneState, hiddenPool, makeBelief, INFO_WEIGHT,
@@ -3668,6 +3694,8 @@ const G = {
   popKey: null,
   mute: false,      // 音效开关
   think: true,      // AI 思路面板开关
+  panelAI: null,    // 蓝方思路最近一次理由（与红方建议同屏并存）
+  panelAdv: null,   // 红方建议理由
   cw: 60, ch: 52,   // 当前格子宽高（JS 布局结果，供渲染时设置字号）
   thinking: null,   // 观战时正在思考的一方（'B'/'R'），用于步数栏提示
   aiToken: 0,       // AI 回合代号：切换模式/重开局时作废已排队的旧回合
@@ -3938,12 +3966,10 @@ function render() {
 /* ══════════════ AI 思路面板：把蓝方的决策理由翻成人话 ══════════════ */
 /* rc 结构（引擎 HeuristicAI.lastChoice）：
  *  { phase, side, depth, desc, label, detail, margin, alts:[{desc,label,gap}], jitter } */
-function renderReason(rc, side, isAdvice) {
-  const el = $('reasonLog');
-  if (!rc || !G.think) { el.classList.remove('show'); layout(); return; }
+function reasonBlock(rc, side, isAdvice) {
   const who = SIDE_CN[side || rc.side] + '方' + (isAdvice ? '建议' : '思路');
   const head = rc.phase === 'SETUP' ? '定色期 · 期望最优' : ('搜索 ' + rc.depth + ' 层');
-  let html = '<span class="rt">' + who + '</span> · ' + head + '<br>' +
+  let html = '<span class="rt' + (isAdvice ? ' rtadv' : '') + '">' + who + '</span> · ' + head + '<br>' +
              '选 <span class="rc">' + rc.desc + '</span> · <span class="rl">' + rc.label + '</span>：' + rc.detail;
   // 定色期 alts 只有 {desc, gap}，对局期才有 label：统一兜底，避免显示 undefined
   const altDelta = x => x.label ? '·' + x.label
@@ -3957,9 +3983,28 @@ function renderReason(rc, side, isAdvice) {
     html += '<br><span class="ralt">备选：' + rc.alts.slice(1)
       .map(x => x.desc + altDelta(x)).join('；') + '</span>';
   }
+  return html;
+}
+/* 蓝方思路与红方建议**同屏并存**：轮到玩家时上方保留 AI 上一步的理由，
+ * 下方追加玩家本步建议（绿框高亮对应着法），不再互相顶替。 */
+function renderReasonPanel() {
+  const el = $('reasonLog');
+  if (!G.think) { el.classList.remove('show'); layout(); return; }
+  let html = '';
+  if (G.panelAI) html += reasonBlock(G.panelAI.rc, G.panelAI.side, false);
+  if (G.panelAdv && adviceActive()) {
+    if (html) html += '<div class="rsep"></div>';
+    html += reasonBlock(G.panelAdv.rc, G.panelAdv.side, true);
+  }
+  if (!html) { el.classList.remove('show'); layout(); return; }
   el.innerHTML = html;
   el.classList.add('show');
   layout();
+}
+function renderReason(rc, side, isAdvice) {
+  if (isAdvice) G.panelAdv = rc ? { rc, side } : null;
+  else G.panelAI = rc ? { rc, side } : null;
+  renderReasonPanel();
 }
 
 /* ══════════════ 玩家出子建议 ══════════════ */
@@ -4228,6 +4273,7 @@ function newGame(seed, skipAI) {
   G.aiRed = new HeuristicAI('R', mulberry32(G.seed * 7 + 29), G.watch ? 26 : temp);
   G.advisor = new HeuristicAI(G.human, mulberry32(G.seed * 7 + 41), 0);   // 出子建议：温度 0 最强手
   G.advice = null; G.adviceFor = -1; G.adviceToken++;
+  G.panelAI = null; G.panelAdv = null;
   G.sel = null; G.dests.clear();
   G.lastKey = null; G.lastSrc = null; G.popKey = null; G.busy = false;
   G.replay = { active: false, snaps: [], idx: 0, base: null, timer: null };
@@ -4537,11 +4583,16 @@ function runUiSelfTest() {
       desc: '工兵(2,3)→(1,2)', label: '拆炸弹', detail: '用「工兵」换掉炸弹，拆除全场最大威胁',
       margin: 40, alts: [{ desc: '翻(0,8)', label: '探信息', gap: 40 }],
     };
+    // 同屏断言：临时打开 adviceActive 条件，验证蓝方思路与红方建议并列显示
+    const noAI0 = G.noAI, adv0 = G.advisor, side0 = G.st.currentSide;
+    G.noAI = false; G.advisor = G.advisor || { side: 'R' };
+    G.st.currentSide = G.human;
+    renderReason(fake, 'B');
     renderReason(fakeAdv, 'R', true);
     const el2 = $('reasonLog');
-    T('建议面板含建议标头', /建议/.test(el2.textContent) && !/蓝方/.test(el2.textContent));
-    T('建议面板含决策与标签', /工兵\(2,3\)/.test(el2.textContent) && /拆炸弹/.test(el2.textContent));
-    // 恢复 AI 思路显示，避免污染后续断言
+    T('蓝方思路与红方建议同屏显示', /蓝方思路/.test(el2.textContent) && /红方建议/.test(el2.textContent));
+    T('建议含决策与标签', /工兵\(2,3\)/.test(el2.textContent) && /拆炸弹/.test(el2.textContent));
+    G.noAI = noAI0; G.advisor = adv0; G.st.currentSide = side0;
     $('reasonLog').classList.remove('show');
   }
 

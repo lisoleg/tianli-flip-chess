@@ -1194,6 +1194,43 @@ TL.W.AB_TIME_MS = 1e9;
      '，而不是 −' + TL.W.CAMP_LEAVE + '）');
 }
 
+/* 12-29 用户棋感：工兵极其稀缺，扫雷建议不得把它送进「已明敌炸弹」的一步射程 */
+{
+  const mkEng = (bombCell) => {
+    const st = newState(demoLayout(), 60);
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    st.phase = 'PLAY'; st.currentSide = 'R';
+    st.cellPiece.set('0,5', P('R', '工兵')); st.cellRevealed.set('0,5', true);
+    st.cellPiece.set(bombCell, P('B', BOMB)); st.cellRevealed.set(bombCell, true);
+    return st;
+  };
+  const ai = new TL.HeuristicAI('R', mulberry32(9), 0);
+  const sNear = mkEng('1,4'), sFar = mkEng('4,10');
+  ok(ai._bombReachHas(sNear, '0,5', 'R'), '炸弹(1,4)一步可达工兵目标格(0,5)');
+  ok(!ai._bombReachHas(sFar, '0,5', 'R'), '远处炸弹(4,10)够不到(0,5)');
+  const aMove = { kind: 'move', src: '0,5', dst: '0,4' };   // (0,4) 在炸弹(1,4)射程内
+  const near = ai._scoreRaw(sNear, aMove, 'R'), far = ai._scoreRaw(sFar, aMove, 'R');
+  const W0 = TL.W.ENG_BOMB_DANGER;
+  TL.W.ENG_BOMB_DANGER = 0;
+  const baseNear = ai._scoreRaw(sNear, aMove, 'R');   // 同一局面下关掉惩罚的基线
+  TL.W.ENG_BOMB_DANGER = W0;
+  ok(Math.abs((baseNear - near) - W0) < 1e-6,
+     '工兵进明炸弹射程恰好扣 ENG_BOMB_DANGER=' + W0 + '（基线 ' + baseNear.toFixed(0) +
+     ' → 危险 ' + near.toFixed(0) + '，安全位 ' + far.toFixed(0) + '）');
+  ok(near < 0 && far > 0, '危险格变负分、安全格仍为正分，建议不会推工兵送死');
+  // 行营免疫：明子在营内不可被吃
+  const aCamp = { kind: 'move', src: '0,5', dst: '2,3' };   // (2,3) 中营且在炸弹射程内
+  ok(ai._bombReachHas(sNear, '2,3', 'R') && TL.isCamp(sNear.board, '2,3'), '用例前提：中营在射程内');
+  ok(Math.abs(ai._scoreRaw(sNear, aCamp, 'R') - ai._scoreRaw(sFar, aCamp, 'R')) < 1e-6,
+     '工兵进中营不受炸弹射程惩罚（行营免疫）');
+  // 主动拆弹豁免：吃炸弹本体属拆弹奖励，不能再叠危险罚分
+  const aBomb = { kind: 'move', src: '0,5', dst: '1,4' };
+  ok(Math.abs(ai._scoreRaw(sNear, aBomb, 'R') -
+     (TL.W.BOMB_TRADE + (TL.MATERIAL_VALUE[BOMB] - TL.MATERIAL_VALUE['工兵']) * TL.W.BOMB_TRADE_K
+      + TL.W.BOMB_KILL_BONUS)) < 1e-6,
+     '工兵主动拆弹拿拆弹奖，不叠 ENG_BOMB_DANGER 罚分');
+}
+
 /* ═══ 10-21 棋感 ③「小子不碰炸弹」/ ④「炸弹不炸司令」══════════════════ */
 
 /* 7)④ 炸弹优先级：只要我方还有排雷能力，炸雷必须排在「兑司令/军长/师长」之后 */
