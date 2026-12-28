@@ -1276,21 +1276,22 @@ TL.W.AB_TIME_MS = 1e9;
  * 这一轮 8 条里，#3/#4/#6 经实证**不成立或早就是现成的**，#1/#2/#7 已修。
  * 下面每条都写成硬断言，目的不是"证明我对"，而是让后来改坏的人立刻看到红色。 */
 
-/* ── #4 `_revealSamples` 的残差代表必须是「尾部概率最高者」 ────────────────
- * review 建议「别取第 k+1 名，取尾部里概率最高的那一位」。但 items 已经按概率降序排过，
- * 所以 items[k] 天然就是尾部最高 —— 建议的修法与现状逐字相同。
- * 这条测试锁死这件事：将来若有人改了排序或切片方式，这里会红。 */
+/* ── #4 `_revealSamples` 的残差必须由多个代表按真实概率分摊 ───────────────
+ * 11 轮旧契约「单一矩匹配代表承载全部尾部质量」在 16 轮被实证推翻：
+ * 开局 24 路并列下 87.5% 概率压在一个人头上，而 _evaluate 对军旗/工兵/雷是非线性的
+ * ⇒ 翻子期望出现 ±27 分的随机尖峰，压过吃子与进营。新契约：尾部取 REVEAL_TAIL_REPS
+ * 个矩匹配代表，按各自真实概率比例分摊 rest，单点权重显著下降、总质量仍精确为 1。 */
 {
   const st = newState(demoLayout());
   initialSetup(st, mulberry32(2026));
   st.phase = 'PLAY';
   const ai = new TL.HeuristicAI('R', mulberry32(1), 0);
-  const K = 3;
+  const K = 3, reps = TL.W.REVEAL_TAIL_REPS;
   ai._poolNow = null; ai._poolNowSt = null;
   const samples = ai._revealSamples(st, K);
-  ok(samples.length === K + 1, `残差代表使样本数为 K+1 = ${K + 1}（实测 ${samples.length}）`);
+  ok(samples.length === K + reps,
+     `样本数为 K+尾部代表数 = ${K + reps}（实测 ${samples.length}）`);
 
-  // 独立重算一遍信念池的概率，验证"代表"确实是尾部最大
   const pool = TL.hiddenPool(st);
   const tot = pool.nR + pool.nB;
   const items = [];
@@ -1301,35 +1302,31 @@ TL.W.AB_TIME_MS = 1e9;
   const key = ([S, rk]) => S + ':' + rk;
   const head = new Set(items.slice(0, K).map(key));
   const tail = items.slice(K);
-  const tailMax = tail.reduce((a, b) => a[2] > b[2] ? a : b);
-
-  ok(items.length > K, `前提：信念池种类数(${items.length}) 必须多于 K=${K}，否则残差分支不触发`);
-  ok(samples.slice(0, K).every((s, i) => key(s) === key(items[i])),
-     `前 K 项必须与概率降序的前 K 名逐项一致（实测 ${samples.slice(0, K).map(key).join(',')}）`);
-  /* ⚠ 开局信念池**严格均匀**（混排 50 子铺满非行营格，每个兵种都是 3/50=0.06），
-   *   于是"尾部概率最高者"是个 20 路并列 —— 代表具体取到谁**由对象键序决定**，没有语义。
-   *   所以这里只断言"代表的概率 == 尾部最大概率"（这才是 review 关心的量），
-   *   不断言具体是哪一兵种：那会把一个任意的实现细节钉成契约。 */
-  const rep = samples[K];
-  const repTrue = items.find(x => key(x) === key(rep));
-  ok(repTrue !== undefined, '残差代表必须是真实存在于信念池里的某一项');
-  /* 10-27 第十二轮打开了 `REVEAL_TAIL_MOMENT`，代表的选择语义随之改变：
-   *   旧契约「尾部概率最高者」→ 新契约「身份分最接近尾部加权均值者」。
-   *   旧断言在这里已经过期（它会要求一个我们**刻意放弃**的性质），换成矩匹配的契约。
-   *   ⚠ 别把断言删掉：翻 True Bell mode 时正是这条把代表的正确性钉住。 */
   const ids = (x) => ai._setupIdentityValue(st, null, x[0], x[1]);
   const tailMass = tail.reduce((s, x) => s + x[2], 0);
   const target = tailMass > 1e-12
     ? tail.reduce((s, x) => s + x[2] * ids(x), 0) / tailMass : 0;
-  const minD = Math.min(...tail.map(x => Math.abs(ids(x) - target)));
-  ok(Math.abs(ids(rep) - target) <= minD + 1e-9,
-     `残差代表必须是身份分最接近尾部加权均值的那一位：|v−target|=${Math.abs(ids(rep) - target).toFixed(2)}，最小可能=${minD.toFixed(2)}`);
-  ok(!head.has(key(rep)), '残差代表不得与已展开的前 K 名重复');
+  const byDist = tail.slice().sort((a, b) => Math.abs(ids(a) - target) - Math.abs(ids(b) - target));
+
+  ok(items.length > K + reps,
+     `前提：信念池种类数(${items.length}) 必须多于 K+reps=${K + reps}，否则残差分支不触发`);
+  ok(samples.slice(0, K).every((s, i) => key(s) === key(items[i])),
+     `前 K 项必须与概率降序的前 K 名逐项一致（实测 ${samples.slice(0, K).map(key).join(',')}）`);
+  const tailSamples = samples.slice(K);
+  ok(tailSamples.every(s => tail.some(t => key(t) === key(s))),
+     '每个残差代表都必须真实存在于尾部信念池里');
+  ok(tailSamples.every((s, i) => key(s) === key(byDist[i])),
+     '残差代表必须是距尾部身份分加权均值最近的 reps 位（矩匹配）');
+  ok(tailSamples.every(s => !head.has(key(s))) && new Set(tailSamples.map(key)).size === reps,
+     '残差代表不得与前 K 名重复，且彼此互不重复');
   const rest = 1 - samples.slice(0, K).reduce((s, x) => s + x[2], 0);
-  ok(Math.abs(rep[2] - rest) < 1e-9,
-     `残差代表承载全部尾部质量：期望 ${rest.toFixed(4)} 实测 ${rep[2].toFixed(4)}`);
-  ok(rep[2] >= tailMax[2] - 1e-9,
-     `代表概率不得低于它自身的真实概率（${rep[2].toFixed(4)} >= ${tailMax[2].toFixed(4)}）⇒ 不会高估`);
+  const tailW = tailSamples.reduce((s, x) => s + x[2], 0);
+  ok(Math.abs(tailW - rest) < 1e-9,
+     `残差代表权重之和必须精确等于尾部质量：期望 ${rest.toFixed(4)} 实测 ${tailW.toFixed(4)}`);
+  const wsum = byDist.slice(0, reps).reduce((s, x) => s + x[2], 0);
+  ok(tailSamples.every((s, i) => Math.abs(s[2] - byDist[i][2] * rest / wsum) < 1e-9)
+     && Math.max(...tailSamples.map(s => s[2])) <= rest * 0.5,
+     `残差权重按真实概率比例分摊，且单点不得超过尾部质量的一半（实测最大 ${Math.max(...tailSamples.map(s => s[2])).toFixed(4)} / ${rest.toFixed(4)}）`);
 }
 
 /* ── #7 单源 BFS 与多源 BFS 不得共用缓冲区 ────────────────────────────────

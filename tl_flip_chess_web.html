@@ -1377,8 +1377,16 @@ const W = {
    *   真正变贵的是司令/军长/地雷。评审里「AI 会低估翻出炸弹的价值、换表后会更渴望
    *   翻炸弹」的推论是反的 —— MOVE_ORDER 已经是"扁平"表（炸弹 6 ≈ 连长 6），
    *   MATERIAL 相对司令反而更集中。要不要换，交给 A/B，别靠想。 */
-  HIDDEN_MATERIAL: 0,        // 0=MOVE_ORDER_VALUE（现状） 1=MATERIAL_VALUE×K
+  HIDDEN_MATERIAL: 1,        // 0=MOVE_ORDER_VALUE（旧） 1=MATERIAL_VALUE×EVAL_MAT_K（现：明/暗统一真实子力）
   HIDDEN_MAT_K: 0.02525,     // 归一化系数：让换表后开局暗池总量与换表前一致
+  /* 真实子力归一化系数（与 HIDDEN_MAT_K 同值）——明子与暗池必须同口径。
+   * 16 轮核心修复：旧 evaluate 用 MOVE_ORDER_VALUE 当子力，那是**大小链排序值**，
+   * 炸弹 6 ≈ 连长 6、司令 12 只是炸弹的两倍 ⇒ 「司令主动撞炸弹」在叶子上被算成
+   * 净赚 +5，「炸弹炸军长」只值 +4，而驻守行营的大子静态分却高达 39~77。
+   * 实战审计（2 局 160 步）出现连续 12 步不吃贴脸团长、连续 9 步不炸贴脸军长。
+   * 改用 MATERIAL_VALUE × K 后全盘子力总量仍 ≈151（与其余评估项同量级），而
+   * 交换定价正确：炸司令 +17.1、军长吃团长 +11.4、司令撞炸弹 −17.1。 */
+  EVAL_MAT_K: 0.02525,
   MINE_GATE_OPEN: 600,      // 这一颗清完 = 对方 3 雷全清，旗门大开（工兵/炸弹共用）
   // ⚠ 10-18：BOMB_TRADE / BOMB_TRADE_K 原先在 W 里**定义过两次**（这里 150/8，
   //   下面又 220/9），对象字面量后者覆盖前者 —— 是个静默的配置陷阱。
@@ -1480,7 +1488,11 @@ const W = {
   AB_ID_TIME_MUL: 0,
   QS_MAX: 2,             // 静态搜索（吃子延伸）最大层数：消除地平线效应（贪吃得子/漏防被吃）
   QS_BRANCH: 4,          // 静态搜索每节点最多展开的吃子数（高分优先）
-  QS_NODE_CAP: 900,      // 静态搜索独立节点预算：不占用主 α-β 树预算（否则浅预算下会饿死主搜索）
+  /* ⚠ 16 轮实测：把 900 放开到 4000 并让 QS 超时置 _aborted，单步耗时
+   * 325 → 437ms（超预算 56%），深度 1 层频繁作废退化为静态兜底，实战漏吃
+   * 反而 3 → 25。QS 的独立节点上限在这里实际承担了时间闸门，保持 900，
+   * 且预算耗尽时只降级静态评估、不标记整层作废（与 _ab 不同）。 */
+  QS_NODE_CAP: 900,
   EVAL_MINE_K: 55,       // 每清一颗对方雷的进度分
   EVAL_MINE_OPEN: 420,   // 清第 3 颗雷 = 旗门大开
   /* ⚠ 10-21 修复：这里原本还写着 EVAL_ENGINEER: 26 / EVAL_BOMB: 14，
@@ -1489,9 +1501,12 @@ const W = {
    *   新增键前务必跑 `node _dupw.js`（W 重复键扫描）。 */
   EVAL_FLAG_KNOWN: 180,   // 军旗已暴露（对方知道往哪冲 / 我知道对方旗坐标）
   EVAL_ENG_DASH: 5,       // 明工兵逼近敌方已明旗（双向计分）
-  EVAL_CAMP: 26,          // 行营占领（随暗子数衰减）
-                          //   ⚠ 10-21：14 → 26。见 CAMP_ENTER 注释 —— 占营的价值从这里
-                          //   （**状态量**，α-β 不会重复计数）承担，而不是从动作分承担。
+  EVAL_CAMP: 14,          // 行营占领（随暗子数衰减）
+                          //   ⚠ 16 轮：26 → 14。10-21 曾把 14 抬到 26 来承担占营价值；
+                          //   但旧估值口径下大子占营静态分 26×1.5=39（中营 77），
+                          //   高于吃一枚团长/旅长 ⇒ AI 死守行营、贴脸不吃子。
+                          //   16 轮换成真实子力口径 + ROOT_TACTIC_BIAS 后回落到 14：
+                          //   「仍愿进营，但不惜牺牲吃子」（_param_scan.js 五档扫描）。
   EVAL_RAIL_EXPOSE: 7,   // 大子站铁路直线的暴露罚
   DRAW_AHEAD: -70,        // 和棋叶子：我子力领先 → 负值（主动避和）
   DRAW_BEHIND: 35,        // 和棋叶子：我落后 → 小正值（和棋可接受）
@@ -1528,9 +1543,8 @@ const W = {
   BIG_EDGE_PEN: 8,       // 三角布阵：大子别贴边线（大子中场、小子占边）
   OVERKILL_PEN: 46,      // 不盲目贪吃：大子吃小子暴露行踪（司令吃工兵最亏）
   CAMP_JITTER_PEN: 38,   // 营↔空营**一步直达**互跳惩罚
-  EVAL_CAMP_CENTER: 38,  // 静态评估：中营 (2,3)(2,8) 占领额外加分（比四角行营控制力强）
-                         //   ⚠ 10-21：22 → 38。同上，配合下面 CAMP_* 的降权，
-                         //   把"抢中营"交给状态量而不是动作分。
+  EVAL_CAMP_CENTER: 20,  // 静态评估：中营 (2,3)(2,8) 占领额外加分（比四角行营控制力强）
+                         //   ⚠ 16 轮：38 → 20，与 EVAL_CAMP 同比回落（见上文）。
   /* 10-18 第五轮 P1：炸弹交换改为**纯子力差**（MATERIAL_VALUE 口径），基准归零。
    *   旧式 `220 + _val(dfn)*9` 不对称 —— 只看对方死了什么，不看我方死了什么，
    *   于是「我的司令撞上对方炸弹」拿到 +274 的正分，实际是拿 900 换 220，血亏。
@@ -1638,8 +1652,12 @@ const W = {
   BOMB_FLAG_HOLD: 0.5,   // 炸弹冲旗欲望打对折（留住一次性资源）
   BIG_GUARD_HOME: 60,    // 大子回己方已明旗 2 格内：守家
   BIG_LEAVE_HOME: -30,   // 大子远离己方旗区
-  INSTANT_CLAMP: 150,    // 根层即时分上限：扛旗(1e6)/挖雷(800) 一律压到此值
-  INSTANT_K: 0.01,       // 即时分系数 ⇒ 最多 ±1.5 分，只打破并列（与 Python 端同源）
+  INSTANT_CLAMP: 300,    // 根层即时分上限：扛旗(1e6)/挖雷(800) 一律压到此值
+  /* 0.01 时吃子/炸司令的战术分最多折算 ±1.5 分，完全压不过行营/位置的静态差 ⇒
+   * 深度 1~2 的搜索里「白吃团长」「炸军长」会输给翻子或走闲棋（实测漏吃 25/160 步）。
+   * 0.06 下：炸司令(+340)→+18、吃团长(+148)→+8.9，而普通走子(~15)只 +0.9；
+   * 真正的送子/亏本交换仍由叶子真实子力差否决（如司令撞炸弹 −17.1）。 */
+  INSTANT_K: 0.06,
   HIDDEN_POOL_STRICT: 0, // =1 时 hiddenPool 自洽失败直接 throw（测试专用，默认降级）
   /* 10-21 棋感 ⑦「太爱翻子」的压舱石，默认 0=关闭，用 A/B 决定去留。
    *   实测（_rd7b）：AI 选翻子时，备选战斗动作的搜索分只低 9~15 —— 而 evaluate 里
@@ -1650,8 +1668,10 @@ const W = {
    *   给**有强制后果**的动作（吃子/挖雷/换弹/扛旗）加一个根层偏置：
    *   量级必须 > 噪声(≈6) 但 << 真实差距(几十~几百) ⇒ 只在两者难分时起作用。 */
   /*   A/B：24 局净 +3（11胜8负5和）= 噪声级别 —— **不能声称它让 AI 变强了**。
-   *   落地它的理由是「行为整形」（回答⑦那条棋感），不是强度；故取保守值 12。 */
-  ROOT_TACTIC_BIAS: 12,
+   *   16 轮校准到 40 并加 inst>0 门槛：翻子期望多代表分摊后稳定在 ~+25 区间，
+   *   12 分压不住 ⇒ 实战漏吃 25/160 步；40 分（仅正收益吃子）降到 3/160 步，
+   *   同时「司令撞炸弹」被门槛挡住、白送子仍为 0。 */
+  ROOT_TACTIC_BIAS: 40,
   /* ── 一致世界抽样（13 轮，对照"信念池众数"）────────────────────────────
    *   实测：`_modalPiece` 猜中暗格真实身份的比率 **9.7%**（372 个暗格样本，中局）。
    *   也就是说搜索内部每翻一次暗子，90% 的情况下整个子树都建立在错误世界上 ——
@@ -1664,7 +1684,14 @@ const W = {
   WORLD_SAMPLE: 1,       // 1=内部节点翻暗子用一致世界抽样；0=旧行为（信念池众数，9.7% 命中）
   ROOT_WORLDS: 1,        // 根层采样世界数：1=单世界（预算不变）；>=2 多世界（成本 ×N）
   ROOT_ROBUST_Q: 0.25,   // 多世界聚合分位：>0 取分位（保守/风控）；=0 取概率均值
-  REVEAL_SAMPLES: 3,     // 顶层翻子期望展开：枚举的兵种数
+  REVEAL_SAMPLES: 3,     // 顶层翻子期望展开：概率最高的兵种枚举数
+  /* 16 轮核心修复：旧实现把整个尾部（开局高达 87.5% 概率质量）**全压在单一
+   * 「矩匹配代表」上**。而 _evaluate 对军旗/工兵/雷的项是非线性的，一个身份代表
+   * 一整段尾部 ⇒ 翻子期望随这个随机身份剧烈抖动（实测同一局面不同翻点相差 27 分，
+   * 压过进营/吃子，造成"该进营不进营、该吃子不吃子"）。
+   * 改为取尾部 4 个代表按各自真实概率比例分摊 rest：总概率仍精确为 1，单点权重
+   * 从 0.875 降到 ≤0.3，成本仅比旧版多 3 次叶子展开（远低于全枚举 12 种）。 */
+  REVEAL_TAIL_REPS: 4,
   PROBE_DENSITY_K: 6,    // 无明敌雷时，按「暗格密度」挑几个敌方暗格当工兵探路目标。
                          //   0 = 关闭（回到旧行为）；第三轮 review 第 3 条
   /* ── 第三轮 review（10-16）：搜索视野 + 残局结构 ── */
@@ -1862,11 +1889,10 @@ class HeuristicAI {
    *   AI 的选择质量实际退回贪心。
    *   这里在**根层**枚举 Belief 里最可能的 REVEAL_SAMPLES 种身份，
    *   各自跑一次估值再按概率加权（内部节点仍用单样本近似，避免分支爆炸）。 */
-  /* ── 机会节点的抽样身份列表（带「残差代表」）──
+  /* ── 机会节点的抽样身份列表（top-k + 尾部多代表）──
    *   取信念池里最可能的 k 种身份，剩下的尾部质量**不做重归一化**，
-   *   而是整体记到「第 k+1 名」头上（尾部里概率最高的那一位）。
-   *   旧写法直接丢掉尾部再归一化：均匀分布下 top-3 往往只占 30~40%，
-   *   归一化等于把每种假设的权重放大近 3 倍 —— 这是个不小的系统偏差。 */
+   *   而是由尾部 REVEAL_TAIL_REPS 个代表按真实概率比例分摊。
+   *   旧写法把全部尾部质量压在单一代表身上（开局达 87.5%），见下方 16 轮说明。 */
   _revealSamples(st, k = W.REVEAL_SAMPLES) {
     const pool = this._pool(st);
     const tot0 = pool.nR + pool.nB;
@@ -1897,29 +1923,36 @@ class HeuristicAI {
        *   使"用一个假设代表整段尾部"的加权误差最小。实测误差 10.81 → 4.85（-55%），
        *   而 `_setupIdentityValue` 是 O(1)，成本可以忽略。
        *   ⚠ 残局池不再均匀时（某一两种身份占压倒性概率），矩匹配自然回到"最可能的那一位"。 */
-      let pick = out.length;
-      if (W.REVEAL_TAIL_MOMENT) {
-        const i0 = out.length;
+      const tail = items.slice(out.length);
+      /* 16 轮修正：尾部**多代表按概率比例分摊**，不再单点承载全部 rest。
+       * 矩匹配仍用于挑选「身份分覆盖尾部均值」的 reps 个代表，但每个代表拿到的
+       * 权重 = 自身真实概率 × rest / Σ(代表真实概率) —— 既保总概率精确为 1，
+       * 又把单点权重从 0.60~0.88 压到 ~0.2，消除翻子期望的随机尖峰。 */
+      let picks;
+      if (W.REVEAL_TAIL_MOMENT && tail.length > W.REVEAL_TAIL_REPS) {
         let mass = 0, acc = 0;
-        for (let i = i0; i < items.length; i++) {
-          const w = items[i][2];
-          acc += w * this._setupIdentityValue(st, null, items[i][0], items[i][1]);
-          mass += w;
+        for (const it of tail) {
+          acc += it[2] * this._setupIdentityValue(st, null, it[0], it[1]);
+          mass += it[2];
         }
         const target = mass > 1e-12 ? acc / mass : 0;
-        let bestD = Infinity;
-        for (let i = i0; i < items.length; i++) {
-          const d = Math.abs(this._setupIdentityValue(st, null, items[i][0], items[i][1]) - target);
-          if (d < bestD) { bestD = d; pick = i; }
-        }
+        picks = tail.slice().sort((a, b) =>
+          Math.abs(this._setupIdentityValue(st, null, a[0], a[1]) - target) -
+          Math.abs(this._setupIdentityValue(st, null, b[0], b[1]) - target))
+          .slice(0, W.REVEAL_TAIL_REPS);
+      } else {
+        picks = tail.slice(0, W.REVEAL_TAIL_REPS);
       }
-      const [S, rk] = items[pick];
-      out.push([S, rk, rest]);
+      const wsum = picks.reduce((s, x) => s + x[2], 0);
+      const scale = wsum > 1e-12 ? rest / wsum : 0;
+      for (const [S, rk, p] of picks) out.push([S, rk, p * scale]);
     }
     return out;
   }
 
-  _revealExpected(st, side, a, depth, k) {
+  _revealExpected(st, side, a, depth, k, alpha, beta) {
+    const lo = alpha === undefined ? -1e18 : alpha;
+    const hi = beta  === undefined ?  1e18 : beta;
     const cands = this._revealSamples(st, k || W.REVEAL_SAMPLES);
     if (!cands.length) return null;
     let acc = 0, tot = 0;
@@ -1945,7 +1978,10 @@ class HeuristicAI {
       if (st2.cellPiece.get(a.target) !== hypo) return null;
       if (!st2.cellRevealed.get(a.target)) return null;
       if (!st2.winner && !st2.draw) endOfTurnLight(st2);
-      acc += p * this._terminal(st2, depth - 1, -1e18, 1e18);
+      /* 机会节点子树必须沿用父层 α-β 窗口：传 (-1e18,1e18) 会让每个样本
+       * 内部完全失去剪枝（实测 280ms 预算下这一处吃掉大半节点，深度 2/3
+       * 层频繁被截断作废）。根层调用仍不传窗口 → 全窗口保证候选可比。 */
+      acc += p * this._terminal(st2, depth - 1, lo, hi);
       tot += p;
     }
     return tot > 0 ? acc / tot : null;
@@ -1968,9 +2004,34 @@ class HeuristicAI {
     return st2;
   }
 
-  /* 条件世界：已知 target 是 hypo ⇒ 从池子里扣掉这一枚，剩余暗格重新洗牌。
-   *   这是「翻子期望展开」需要的语义：看到这张牌之后，剩下 48 张该怎么分。 */
+  /* 条件世界：已知 target 是 hypo ⇒ 保持其余暗格位置不变，只做一次最小置换。
+   *   ⚠ 15 轮一致性修复：旧实现「从池子扣一枚再整副重洗」会让**每一个翻子候选
+   *   都跑在一副全新的随机牌上**，而同一 choose 内走子候选用的是 this._world
+   *   那副牌 —— 两者分数根本不可比，翻子候选彼此之间也在比噪声。
+   *   当前世界 w 的 multiset 本就等于信念池配额，故只要把 target 与「另一张
+   *   恰好是 hypo 的暗格」对调，就既满足 target=hypo 又严格守恒编制，且
+   *   与走子分支共用同一副底牌（仅条件于这一格的观测）。 */
   _conditionWorld(st, target, hypo) {
+    const w = st.__w || this._world;
+    if (w) {
+      const cur = w.get(target);
+      if (cur && cur.side === hypo.side && cur.rank === hypo.rank) return w;
+      let swapCell = null;
+      for (const [c, p] of w) {
+        if (c === target || !st.cellPiece.get(c) || st.cellRevealed.get(c)) continue;
+        if (p.side === hypo.side && p.rank === hypo.rank) { swapCell = c; break; }
+      }
+      if (swapCell !== null) {
+        const nw = new Map(w);
+        nw.set(target, hypo);
+        nw.set(swapCell, cur);
+        return nw;
+      }
+    }
+    return this._conditionWorldFresh(st, target, hypo);
+  }
+  /* 无一致世界可用时的兜底：按信念池配额重新洗牌（SETUP / 手工合成局面） */
+  _conditionWorldFresh(st, target, hypo) {
     const pool = this._pool(st);
     const deck = [];
     for (const S of ['R', 'B']) {
@@ -2117,9 +2178,12 @@ class HeuristicAI {
        *   ⇒ 最多 ±1.5 分，远小于局面项之间的真实差距（几十到几百分）。 */
       const inst = this._scoreRaw(st, a, side);
       s += Math.max(-W.INSTANT_CLAMP, Math.min(W.INSTANT_CLAMP, inst)) * W.INSTANT_K;
-      /* ⑦压舱石：只对「走进已翻明的敌方子」这种有强制后果的动作加 —— 见 W 里注释。
-       *   注意这里**不加 REPEAT_PENALTY 那类的方向性修正**，纯粹是优先级压平器。 */
-      if (W.ROOT_TACTIC_BIAS && a.kind === 'move') {
+      /* ⑦压舱石：只对「净收益为正的主动吃子/炸大子」加 —— 见 W 里注释。
+       *   ⚠ 16 轮修正：旧实现无条件给所有"走进已翻明敌子"加偏置，导致 bias 一旦
+       *   抬高到压得住翻子期望(+40)，「司令主动撞炸弹」也能拿到 +40，反而盖过
+       *   真实子力损失(−17.1) 与对称即时分(−18)。用 inst>0 做门槛后，亏本兑换
+       *   一分不加，免费吃子/炸大子得到应有的优先级。 */
+      if (W.ROOT_TACTIC_BIAS && a.kind === 'move' && inst > 0) {
         const tg = st.cellPiece.get(a.dst);
         if (tg && tg.side !== side && st.cellRevealed.get(a.dst)) s += W.ROOT_TACTIC_BIAS;
       }
@@ -2204,7 +2268,7 @@ class HeuristicAI {
          * 于是「先翻这一格好不好」这件事在深度 ≥1 上依然靠运气 ——
          * 开局前十步全是翻子，那段时间 AI 实际还在贪心，只是贪心分更精细了。
          * 期望为 null 时退回原来的单样本路径，绝不让翻子因展开失败而消失。 */
-        const ev = this._revealExpected(st, side, a, depth, W.REVEAL_NODE_K);
+        const ev = this._revealExpected(st, side, a, depth, W.REVEAL_NODE_K, alpha, beta);
         s = ev !== null ? ev : this._singleStep(st, side, a, depth, alpha, beta);
       } else {
         s = this._singleStep(st, side, a, depth, alpha, beta);
@@ -2342,7 +2406,7 @@ class HeuristicAI {
    *   稀缺溢价 scarceVal 两张口径下都保留 —— 这样 A/B 隔离的是「表」这一个变量。 */
   _hval(rk) {
     const base = W.HIDDEN_MATERIAL
-      ? (MATERIAL_VALUE[rk] || 0) * W.HIDDEN_MAT_K
+      ? (MATERIAL_VALUE[rk] || 0) * W.EVAL_MAT_K
       : (MOVE_ORDER_VALUE[rk] || 0);
     return base + scarceVal(rk) * W.EVAL_SCARCITY_K;
   }
@@ -2358,8 +2422,10 @@ class HeuristicAI {
     for (const [c, p] of st.cellPiece) {
       if (!p || !st.cellRevealed.get(c)) continue;
       const mine = p.side === me;
-      s += mine ? (mval(p) + scarceVal(p.rank) * W.EVAL_SCARCITY_K)
-                : -(mval(p) + scarceVal(p.rank) * W.EVAL_SCARCITY_K);
+      /* 明子必须与暗池 _hval 同口径（真实子力 MATERIAL×K + 稀缺溢价）：
+       * 否则「翻明」这一纯信息动作会凭空改变局面估值，且兑子定价错乱。 */
+      const v = this._hval(p.rank);
+      s += mine ? v : -v;
       if (isFlag(p)) { if (mine) myFlag = c; else oppFlag = c; }
       else if (isEngineer(p)) { if (mine) myEng++; else opEng++; }
       else if (isBomb(p)) { if (mine) myBomb++; else opBomb++; }
@@ -2475,7 +2541,7 @@ class HeuristicAI {
         const w = p.side === me ? 1 : -1;
         if (isCamp(st.board, c)) {
           const [cx, cy] = unK(c);
-          let campW = w * W.EVAL_CAMP * cf * (mval(p) >= 7 ? 1.5 : 1);
+          let campW = w * W.EVAL_CAMP * cf * (mval(p) >= 7 ? 1.2 : 1);
           if (cx === 2 && (cy === 3 || cy === 8)) campW += w * W.EVAL_CAMP_CENTER * cf;  // 中营 (2,3)(2,8) 控制力强
           s += campW;
         }
@@ -2747,7 +2813,7 @@ class HeuristicAI {
     let d = 0;
     for (const [c, p] of st.cellPiece) {
       if (!p || !st.cellRevealed.get(c)) continue;
-      d += p.side === me ? mval(p) : -mval(p);
+      d += (p.side === me ? 1 : -1) * this._hval(p.rank);
     }
     const pool = this._pool(st);
     for (const S of ['R', 'B']) {
