@@ -237,6 +237,13 @@ background:linear-gradient(165deg,var(--blue-a),var(--blue-b));
   border:1.5px dashed rgba(242,193,78,.45);
   animation:pulse 1.6s ease-in-out infinite;
 }
+/* 出子建议：轮到玩家时绿框标出建议的起点与落点（与金色的选择/落点区分） */
+.cell.advice::after{
+  content:'';position:absolute;inset:5%;border-radius:6px;z-index:3;pointer-events:none;
+  border:2.5px dashed rgba(122,232,150,.8);
+  box-shadow:0 0 10px rgba(122,232,150,.35),inset 0 0 8px rgba(122,232,150,.15);
+  animation:pulse 1.6s ease-in-out infinite;
+}
 /* 最近一手的落点/翻点：醒目金框 + 棋子描边（常驻到下一步） */
 .cell.last::before{background:rgba(255,193,78,.18)}
 .cell.last::after{
@@ -495,7 +502,7 @@ color:var(--dim);margin-bottom:16px}
         <h4>三、吃子与胜负</h4>
         <p>大吃小、同级同归于尽；<b>炸弹</b>与任何棋子相遇同归于尽；<b>地雷</b>除工兵外碰之皆亡，工兵可沿铁路拆雷。清完己方三颗地雷后扛回对方<b>军旗</b>即胜；对方无子可动或双方子力悬殊也会判胜。</p>
         <h4>四、功能按钮</h4>
-        <p><b>难度</b>切换初级/中级/高级；<b>思路</b>显示 AI 每步决策理由；<b>观战</b>为双 AI 拟人速度对战；<b>复盘</b>可逐步回看本局每一步；<b>音效</b>开关提示音；<b>重开</b>开始新局。</p>
+        <p><b>难度</b>切换初级/中级/高级；<b>思路</b>显示 AI 每步决策理由，轮到你时绿框标出建议着法并给出理由；<b>观战</b>为双 AI 拟人速度对战；<b>复盘</b>可逐步回看本局每一步；<b>音效</b>开关提示音；<b>重开</b>开始新局。</p>
         <p class="hfoot">提示：复盘时点「播放」自动演示，点「退出」回到原对局继续下。</p>
       </div>
       <div class="ovbtns"><button class="btn accent" id="btnHelpClose">知道了</button></div>
@@ -3646,6 +3653,10 @@ const G = {
   aiSide: 'B',
   ai: null,
   aiRed: null,      // 观战时红方 AI（评估视角与当前方一致）
+  advisor: null,    // 玩家出子建议引擎（温度 0：永远给最强手）
+  advice: null,     // 当前建议 { rc, act }（rc=可解释结构，act=建议动作）
+  adviceFor: null,  // 已计算建议的局面（同一局面只算一次）
+  adviceToken: 0,   // 建议回合代号：局面切换后作废在途计算
   sel: null,
   dests: Map,       // placeholder, replaced below
   busy: false,
@@ -3902,6 +3913,12 @@ function render() {
     } else if (canReveal.has(key)) cls += ' hint';
     if (key === G.lastKey) cls += ' last';
     if (key === G.lastSrc) cls += ' lastsrc';
+    // 出子建议：绿框标建议起点/落点（仅玩家回合且建议已算出）
+    if (G.advice && G.advice.act && adviceActive()) {
+      const av = G.advice.act;
+      if (av.kind === 'move') { if (key === av.src || key === av.dst) cls += ' advice'; }
+      else if (key === av.target) cls += ' advice';
+    }
 
     el.className = cls;
     el.innerHTML = inner;
@@ -3914,18 +3931,19 @@ function render() {
     : ('第 ' + (st.history.length + 1) + ' 步' + thinkTxt);
   buildLegend($('legendTop'), 'B');
   buildLegend($('legendBot'), 'R');
+  scheduleAdvice();   // 轮到玩家且未算过该局面时，异步出子建议
 }
 
 
 /* ══════════════ AI 思路面板：把蓝方的决策理由翻成人话 ══════════════ */
 /* rc 结构（引擎 HeuristicAI.lastChoice）：
  *  { phase, side, depth, desc, label, detail, margin, alts:[{desc,label,gap}], jitter } */
-function renderReason(rc, side) {
+function renderReason(rc, side, isAdvice) {
   const el = $('reasonLog');
   if (!rc || !G.think) { el.classList.remove('show'); layout(); return; }
-  const who = SIDE_CN[side || rc.side] + '方';
+  const who = SIDE_CN[side || rc.side] + '方' + (isAdvice ? '建议' : '思路');
   const head = rc.phase === 'SETUP' ? '定色期 · 期望最优' : ('搜索 ' + rc.depth + ' 层');
-  let html = '<span class="rt">' + who + '思路</span> · ' + head + '<br>' +
+  let html = '<span class="rt">' + who + '</span> · ' + head + '<br>' +
              '选 <span class="rc">' + rc.desc + '</span> · <span class="rl">' + rc.label + '</span>：' + rc.detail;
   // 定色期 alts 只有 {desc, gap}，对局期才有 label：统一兜底，避免显示 undefined
   const altDelta = x => x.label ? '·' + x.label
@@ -3942,6 +3960,42 @@ function renderReason(rc, side) {
   el.innerHTML = html;
   el.classList.add('show');
   layout();
+}
+
+/* ══════════════ 玩家出子建议 ══════════════ */
+/* 轮到玩家时，由陪练引擎（温度 0 = 永远给最强手）异步算一手：
+ *   - 异步 setTimeout：不阻塞玩家点击渲染（引擎单步约 230ms，弱机更长）；
+ *   - 同一局面只算一次（G.adviceFor 占位去抖）；
+ *   - 计算完成时局面已变（玩家已走子/切模式）则作废（G.adviceToken）；
+ *   - 结果：思路面板「建议」标头 + 起点落点绿框高亮。 */
+function adviceActive() {
+  const st = G.st;
+  return !!G.advisor && G.think && !G.watch && !G.noAI && !G.busy
+    && !G.replay.active && !(st && (st.winner || st.draw))
+    && st && st.currentSide === G.human;
+}
+function scheduleAdvice() {
+  const st = G.st;
+  if (!adviceActive()) return;
+  /* ⚠ 去重键必须是「步数」而不是状态对象：对局状态是**原地变异**的同一对象，
+   *   用对象身份会把定色期算过的一次当成本局唯一 —— 定色后进入对局期永不刷新。 */
+  const step = st.history.length;
+  if (G.adviceFor === step) return;   // 该步已排程
+  G.adviceFor = step;
+  G.advice = null;
+  const token = ++G.adviceToken;
+  setTimeout(() => {
+    if (token !== G.adviceToken || !G.st || G.st.history.length !== step || !adviceActive()) return;
+    let act = null;
+    try { act = G.advisor.choose(G.st); } catch (e) { act = null; }   // 建议失败静默降级，绝不影响对局
+    if (token !== G.adviceToken || !G.st || G.st.history.length !== step || !adviceActive()) return;
+    G.advice = act ? { rc: G.advisor.lastChoice, act } : null;
+    render();        // 重绘棋盘：绿框高亮建议起点/落点
+    renderAdvice();  // 思路面板切换为「建议」（render 内 scheduleAdvice 因 adviceFor===step 不会重算）
+  }, 60);
+}
+function renderAdvice() {
+  if (G.advice && adviceActive()) renderReason(G.advice.rc, G.human, true);
 }
 
 function doAction(a, reason) {
@@ -4172,6 +4226,8 @@ function newGame(seed, skipAI) {
   const temp = LEVELS[G.level].temp;
   G.ai = new HeuristicAI('B', mulberry32(G.seed * 7 + 13), G.watch ? 26 : temp);
   G.aiRed = new HeuristicAI('R', mulberry32(G.seed * 7 + 29), G.watch ? 26 : temp);
+  G.advisor = new HeuristicAI(G.human, mulberry32(G.seed * 7 + 41), 0);   // 出子建议：温度 0 最强手
+  G.advice = null; G.adviceFor = -1; G.adviceToken++;
   G.sel = null; G.dests.clear();
   G.lastKey = null; G.lastSrc = null; G.popKey = null; G.busy = false;
   G.replay = { active: false, snaps: [], idx: 0, base: null, timer: null };
@@ -4230,8 +4286,9 @@ $('btnThink').addEventListener('click', () => {
   G.think = !G.think;
   $('btnThink').classList.toggle('accent', G.think);
   if (!G.think) { $('reasonLog').classList.remove('show'); layout(); }
+  else if (adviceActive() && G.advice) renderAdvice();          // 玩家回合：显示出子建议
   else if (G.ai && G.ai.lastChoice) renderReason(G.ai.lastChoice, G.aiSide);
-  toast(G.think ? 'AI 思路已开启' : 'AI 思路已关闭');
+  toast(G.think ? '思路已开启：AI 理由 + 你的出子建议' : '思路已关闭');
 });
 
 /* ══════════════ 使用说明 / 开屏广告 / 复盘按钮 ══════════════ */
@@ -4470,6 +4527,24 @@ function runUiSelfTest() {
     G.think = true;
   }
 
+  // 12b) 玩家出子建议：noAI 时不自动计算；面板可用「建议」标头渲染
+  {
+    // noAI 守卫：清零后 render 不得重新排程建议（noAI 时 adviceActive 恒 false）
+    G.adviceFor = -1; G.advice = null; render();
+    T('noAI 下不出建议', G.adviceFor === -1 && G.advice === null);
+    const fakeAdv = {
+      phase: 'PLAY', side: 'R', depth: 2,
+      desc: '工兵(2,3)→(1,2)', label: '拆炸弹', detail: '用「工兵」换掉炸弹，拆除全场最大威胁',
+      margin: 40, alts: [{ desc: '翻(0,8)', label: '探信息', gap: 40 }],
+    };
+    renderReason(fakeAdv, 'R', true);
+    const el2 = $('reasonLog');
+    T('建议面板含建议标头', /建议/.test(el2.textContent) && !/蓝方/.test(el2.textContent));
+    T('建议面板含决策与标签', /工兵\(2,3\)/.test(el2.textContent) && /拆炸弹/.test(el2.textContent));
+    // 恢复 AI 思路显示，避免污染后续断言
+    $('reasonLog').classList.remove('show');
+  }
+
   // 8) 使用说明弹窗与复盘
   openHelp();
   T('使用说明弹窗可打开', $('helpOverlay').classList.contains('show'));
@@ -4587,7 +4662,7 @@ else {
   if (!autoStart) $('startOverlay').classList.add('show');
 }
 showSplash();
-window.TLApp = { showSplash, dismissSplash, openHelp, closeHelp, enterReplay, exitReplay, showReplay };
+window.TLApp = { showSplash, dismissSplash, openHelp, closeHelp, enterReplay, exitReplay, showReplay, newGame, render, doAction, scheduleAdvice };
 
 
 /* ═══ ?selfplay=N：全 UI 链路自博弈（人类路径 onCellClick + AI maybeAI）═══
