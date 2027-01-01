@@ -468,6 +468,25 @@ color:var(--dim);margin-bottom:16px}
 .btn:disabled{opacity:.38;pointer-events:none}
 .replayinfo{font-size:11px;color:#dbe6fb;margin-bottom:5px;line-height:1.4;
   max-height:3.3em;overflow-y:auto;overflow-x:hidden;word-break:break-word}
+/* 30 轮：复盘逐步列表（可滚动，点击任意一步直接跳到该步） */
+.replaylist{max-height:24vh;overflow-y:auto;overflow-x:hidden;margin-bottom:6px;
+  border-top:1px solid rgba(120,160,220,.28);border-bottom:1px solid rgba(120,160,220,.28);
+  -webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.rli{padding:3px 5px;font-size:10.5px;line-height:1.4;color:#c7d4ee;cursor:pointer;
+  border-radius:5px;word-break:break-word}
+.rli .rn{color:#8fa2c8;margin-right:4px}
+.rli .rnote{color:#9fb6d9}
+.rli .radv{color:#9fd08c}
+.rli.cur{background:rgba(90,140,220,.32);color:#eef4ff}
+.rli.cur .rn{color:#ffd447}
+.histlist{max-height:38vh;overflow-y:auto;overflow-x:hidden;margin:10px 0 4px;text-align:left;
+  -webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.histli{display:flex;align-items:center;gap:6px;padding:6px 8px;margin-bottom:4px;font-size:11px;
+  border-radius:8px;background:rgba(30,40,60,.8);border:1px solid rgba(120,160,220,.3);color:#dbe6fb}
+.histli .hres{font-weight:700;min-width:34px}
+.histli .hres.w{color:#7ee787}.histli .hres.l{color:#ff8f8f}.histli .hres.d{color:#e8b64c}
+.histli .hmeta{flex:1;line-height:1.35}
+.histli .btn{padding:3px 7px;font-size:10px}
 .replayctrls{display:flex;gap:4px;justify-content:center}
 .replayctrls .btn{padding:4px 7px;font-size:10.5px;line-height:1.15}
 .compact .replayctrls .btn{padding:3px 5px;font-size:10px}
@@ -519,6 +538,7 @@ color:var(--dim);margin-bottom:16px}
       <div class="topactions">
         <button class="btn" id="btnDraw" title="向 AI 提议和棋">提和</button>
         <button class="btn" id="btnHelp" title="使用说明">说明</button>
+        <button class="btn" id="btnHist" title="历史棋局">历史</button>
         <button class="btn" id="btnReplay" title="复盘对局">复盘</button>
       </div>
     </div>
@@ -564,8 +584,20 @@ color:var(--dim);margin-bottom:16px}
         </div>
       </div>
     </div>
+    <div class="overlay" id="histOverlay">
+      <div class="ovcard" style="max-width:94%;width:320px">
+        <div class="ovtitle" style="color:#e8b64c;text-shadow:0 0 16px rgba(232,182,76,.55)">历史棋局</div>
+        <div class="ovsub" id="histStats"></div>
+        <div class="histlist" id="histList"></div>
+        <div class="ovbtns">
+          <button class="btn" id="btnHistClear">清空</button>
+          <button class="btn accent" id="btnHistClose">关闭</button>
+        </div>
+      </div>
+    </div>
     <div class="replaybar" id="replayBar">
       <div class="replayinfo" id="replayInfo">复盘 第 0 / 0 步</div>
+      <div class="replaylist" id="replayList"></div>
       <div class="replayctrls">
         <button class="btn" id="btnRFirst" title="回到开局">起手</button>
         <button class="btn" id="btnRPrev" title="上一步">◀</button>
@@ -628,7 +660,7 @@ color:var(--dim);margin-bottom:16px}
         <h4>棋子存量条（上下栏 12 格）</h4>
         <p>每列对应一种棋子，自下而上：<b>彩色格 = 已翻明存活</b>（红/蓝归属）、<b>白色格 = 仍未翻的暗子</b>、<b>灰底 × = 已阵亡</b>。悬停可看具体数量；未翻暗子的兵种概率由「编制 − 已明存活 − 阵亡」推算，直接参与每一步的规划计算，不在提示区单列。</p>
         <h4>四、功能按钮</h4>
-        <p><b>难度</b>切换初级/中级/高级；<b>建议</b>在轮到你时绿框标出推荐着法并在提示区给出理由；<b>提和</b>向 AI 提议和棋（AI 会按局面评估接受或拒绝，提示区同步给出「该不该接受和棋」的分析）；<b>观战</b>为双 AI 拟人速度对战；<b>复盘</b>可逐步回看本局每一步；<b>音效</b>开关提示音（翻出军旗、扫雷、炸弹均有专属音效）；<b>重开</b>开始新局（先手随机）。</p>
+        <p><b>难度</b>切换初级/中级/高级；<b>建议</b>在轮到你时绿框标出推荐着法并在提示区给出理由；<b>提和</b>向 AI 提议和棋（AI 会按局面评估接受或拒绝，提示区同步给出「该不该接受和棋」的分析）；<b>观战</b>为双 AI 拟人速度对战；<b>复盘</b>可逐步回看本局（右侧列表可点击任意一步跳转，并列出该步当时 AI 给双方的建议与预判回应）；<b>历史</b>保存最近 12 局战绩棋局（含胜率积分：胜 初级10/中级15/高级20 分、和 4 分、负 0 分，观战局不计），可随时调出来复盘；<b>音效</b>开关提示音（翻出军旗、扫雷、炸弹均有专属音效）；<b>重开</b>开始新局（先手随机）。</p>
         <p class="hfoot">提示：复盘时点「播放」自动演示，点「退出」回到原对局继续下。</p>
       </div>
       <div class="ovbtns"><button class="btn accent" id="btnHelpClose">知道了</button></div>
@@ -5513,6 +5545,8 @@ const G = {
   drawNote: '',     // 提示区「和棋」一行附注（最近一次提和/应和结果）
   pendingDraw: false,// AI 提和弹窗待玩家选择
   drawDeclinedAt: -1,// 玩家上次拒绝 AI 提和时的步数（12 步内不再提）
+  stats: { w: 0, l: 0, d: 0, score: 0 },  // 30 轮：战绩（胜/负/和/积分），localStorage 持久化
+  statsCounted: false, // 本局结果是否已计入战绩（防 finish 重入 / 存档恢复重复计数）
 };
 window.G = G;         // 供 ?debug=1 诊断与自动化脚本读取运行状态
 G.dests = new Map();   // dst -> action
@@ -6057,13 +6091,27 @@ function recordSnap(a, side, atkP, tgtP, reason) {
   const desc = snapDesc(a, side, atkP, tgtP, G.st.msg);
   // 复盘条已由 desc 显示「蓝方排长 1,2→2,1」；note 只补战术标签与说明，避免同一步写两遍
   const note = reason ? (reason.label + (reason.detail ? '：' + reason.detail : '')) : '';
+  /* 30 轮：捕获「当时 AI 给这方的建议」——AI 走子时 reason 就是它的 lastChoice；
+   * 人类走子时用陪练引擎已算出的 G.advice.rc（走了别的一步也照存建议本身）。 */
+  const adv = rcCompact((reason && reason.desc) ? reason
+    : (G.advice && G.advice.rc && G.advice.rc.desc) ? G.advice.rc : null);
   const s = {
     st: cloneState(G.st), desc: desc, note: note,
-    lastKey: G.lastKey, lastSrc: G.lastSrc, popKey: G.popKey,
+    lastKey: G.lastKey, lastSrc: G.lastSrc, popKey: G.popKey, adv: adv,
   };
   if (G.replay.snaps.length >= 500) G.replay.snaps.shift();
   G.replay.snaps.push(s);
   saveGame();
+}
+/* lastChoice 精简序列化（复盘快照/历史棋局共用）：只留展示所需字段，砍掉 alts 大数组 */
+function rcCompact(rc) {
+  if (!rc || !rc.desc) return null;
+  return {
+    side: rc.side || null, phase: rc.phase || '', depth: rc.depth || 0,
+    desc: rc.desc, label: rc.label || '', detail: rc.detail || '',
+    predict: rc.predict ? { desc: rc.predict.desc, label: rc.predict.label || '' } : null,
+    plan: (rc.plan && rc.plan.why) ? { why: rc.plan.why } : null,
+  };
 }
 
 /* ══════════════ 进程级持久化（localStorage，重启自动恢复）══════════════
@@ -6114,6 +6162,7 @@ function deserState(o) {
 }
 function saveGame() {
   if (!persistenceArmed || persistDisabled() || !G.st) return false;
+  if (G.replay && G.replay.active) return false;   // 30 轮：复盘（含历史棋局回放）期间绝不覆盖活局存档
   try {
     const snaps = (G.replay && G.replay.snaps ? G.replay.snaps : []).slice(-200).map(s => ({
       d: s.desc, n: s.note, lk: s.lastKey, ls: s.lastSrc, pk: s.popKey, st: serState(s.st),
@@ -6162,7 +6211,9 @@ function restoreGame() {
       st: deserState(s.st), desc: s.d, note: s.n,
       lastKey: s.lk, lastSrc: s.ls, popKey: s.pk,
     })).filter(s => s.st.cellPiece.size === nCells);
-    G.replay = { active: false, snaps: snaps, idx: Math.max(0, snaps.length - 1), base: cloneState(st), timer: null };
+    G.replay = { active: false, snaps: snaps, idx: Math.max(0, snaps.length - 1), base: cloneState(st), timer: null,
+                 hist: false, histSnaps: null };
+    G.statsCounted = !!(st.winner || st.draw);   // 30 轮：恢复的已终局对局早已计过战绩，防二次计数
     $('btnLevel').textContent = LEVELS[G.level].name;
     $('btnWatch').textContent = G.watch ? '停观战' : '观战';
     $('btnWatch').classList.toggle('accent', G.watch);
@@ -6186,6 +6237,117 @@ window.addEventListener('pagehide', saveGame);
 window.addEventListener('beforeunload', saveGame);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
 
+/* ══════════ 30 轮：战绩（胜率/积分）+ 历史棋局存储与回放 ══════════
+ * 计分规则：胜 +（10 + 难度×5）＝初级10/中级15/高级20，和 +4，负 +0；观战局不计战绩。
+ * 历史棋局只存「种子 + 动作序列 + 每步当时建议」≈30KB/局，回放时用种子重演重建全部快照，
+ *   不存逐步全量棋盘（那是存档的写法，单局就要几百 KB，存十来局就爆 localStorage）。 */
+const STATS_KEY = 'tl_flip_chess_stats_v1';
+const HIST_KEY = 'tl_flip_chess_hist_v1';
+const HIST_MAX = 12;
+
+function loadStats() {
+  try {
+    const d = JSON.parse(localStorage.getItem(STATS_KEY) || 'null');
+    if (d && typeof d.w === 'number' && typeof d.l === 'number'
+        && typeof d.d === 'number' && typeof d.score === 'number') return d;
+  } catch (e) {}
+  return { w: 0, l: 0, d: 0, score: 0 };
+}
+function saveStats() {
+  if (persistDisabled()) return false;
+  try { localStorage.setItem(STATS_KEY, JSON.stringify(G.stats)); return true; } catch (e) { return false; }
+}
+function statsLine() {
+  const s = G.stats, n = s.w + s.l + s.d;
+  const wr = n ? Math.round(s.w * 100 / n) + '%' : '—';
+  return '战绩 ' + s.w + '胜 ' + s.l + '负 ' + s.d + '和 · 胜率 ' + wr + ' · 积分 ' + s.score;
+}
+/* 终局登记：战绩 +1（只算一次）+ 本局入历史。存档恢复的已终局对局在 restoreGame 里
+ * 预先 statsCounted=true，不会二次计数。 */
+function registerResult(st) {
+  if (G.statsCounted || G.noAI) return;
+  let res = null;
+  if (st.draw) res = 'd';
+  else if (!G.watch && st.winner === G.human) res = 'w';
+  else if (!G.watch) res = 'l';
+  else return;                          // 观战局不计
+  G.statsCounted = true;
+  G.stats[res]++;
+  G.stats.score += res === 'w' ? (10 + G.level * 5) : (res === 'd' ? 4 : 0);
+  saveStats();
+  saveHist(buildHistRecord(res));
+}
+function loadHist() {
+  try {
+    const d = JSON.parse(localStorage.getItem(HIST_KEY) || 'null');
+    if (Array.isArray(d)) return d.filter(r => r && typeof r.seed === 'number' && Array.isArray(r.moves));
+  } catch (e) {}
+  return [];
+}
+function saveHist(rec) {
+  if (persistDisabled() || !rec) return false;
+  try {
+    const arr = loadHist();
+    arr.unshift(rec);
+    while (arr.length > HIST_MAX) arr.pop();
+    localStorage.setItem(HIST_KEY, JSON.stringify(arr));
+    return true;
+  } catch (e) { return false; }         // 配额满等异常：静默放弃，不影响对局
+}
+function buildHistRecord(res) {
+  const advs = (G.replay && G.replay.snaps ? G.replay.snaps : []).map(s => s.adv || null);
+  return {
+    t: Date.now(), res: res, lv: G.level, seed: G.seed | 0,
+    human: G.human, first: G.firstSide, watch: G.watch ? 1 : 0,
+    moves: (G.st.history || []).slice(),
+    advs: advs.slice(1),                // snaps[0] 是开局快照，advs[i] 对应 moves[i]
+  };
+}
+/* 用种子 + 动作序列重演整局，重建复盘快照（含每步当时建议）。
+ * 重演逻辑必须与 doAction 的关键路径一致：applyAction → 定色归属 → endOfTurn →
+ * 进对局期首步归属（先手座位映射）→ nomove 判负。 */
+function rebuildSnaps(rec) {
+  const st = newState(demoLayout());
+  initialSetup(st, mulberry32(rec.seed | 0));
+  st.currentSide = rec.first === 'B' ? 'B' : 'R';
+  const humanSeat = rec.human === 'B' ? 'B' : 'R';
+  const snaps = [{ st: cloneState(st), desc: '开局', note: '',
+                   lastKey: null, lastSrc: null, popKey: null, adv: null }];
+  for (let i = 0; i < rec.moves.length; i++) {
+    const a = rec.moves[i];
+    const side = st.currentSide, before = st.phase;
+    const atkP = a.kind === 'move' ? st.cellPiece.get(a.src) : null;
+    const tgtP = a.kind === 'move' ? st.cellPiece.get(a.dst) : null;
+    const r = applyAction(st, side, a);
+    if (!r.ok) break;                   // 存档损坏：重演到哪步算哪步
+    st.msg = r.msg;
+    const lastKey = (a.kind === 'reveal') ? a.target : a.dst;
+    const lastSrc = (a.kind === 'move') ? a.src : null;
+    const popKey = (a.kind === 'reveal') ? a.target : null;
+    let playFirst = null;
+    if (before === 'SETUP' && st.phase === 'PLAY') {
+      const flippedColor = st.setupColor
+        || ((a.kind === 'reveal' && st.cellPiece.get(a.target)) ? st.cellPiece.get(a.target).side : side);
+      playFirst = (rec.first === side) ? flippedColor : (flippedColor === 'R' ? 'B' : 'R');
+    }
+    endOfTurn(st);
+    if (playFirst && !st.winner && !st.draw) {
+      st.currentSide = playFirst;
+      if (!legalActions(st, st.currentSide).length) {
+        st.winner = playFirst === 'R' ? 'B' : 'R'; st.winReason = 'nomove';
+      }
+    }
+    const adv = Array.isArray(rec.advs) ? (rec.advs[i] || null) : null;
+    snaps.push({
+      st: cloneState(st), desc: snapDesc(a, side, atkP, tgtP, st.msg),
+      note: adv ? (adv.label + (adv.detail ? '：' + adv.detail : '')) : '',
+      lastKey: lastKey, lastSrc: lastSrc, popKey: popKey, adv: adv,
+    });
+    if (st.winner || st.draw) break;
+  }
+  return snaps;
+}
+
 function stopReplayPlay() {
   if (G.replay && G.replay.timer) { clearInterval(G.replay.timer); G.replay.timer = null; }
   const b = $('btnRPlay'); if (b) b.textContent = '播放';
@@ -6202,7 +6364,33 @@ function showReplay(idx) {
   render();
   renderReasonPanel();   // 复盘只读：隐藏提示区，避免被复盘条盖住（旧版残留旧建议透在复盘条下面）
   const tail = s.desc + (s.note ? ' · ' + s.note : '');
-  $('replayInfo').textContent = '复盘 第 ' + idx + ' / ' + (snaps.length - 1) + ' 步 · ' + tail;
+  /* 30 轮：显示「当时 AI 给这方的建议」+ 预判回应；行首行尾都在可滚动列表里逐行列出 */
+  const adv = s.adv ? (' ｜ 当时建议（' + SIDE_CN[s.adv.side || 'R'] + '）：' + s.adv.label
+    + (s.adv.detail ? ' ' + s.adv.detail : '')) : '';
+  $('replayInfo').textContent = '复盘 第 ' + idx + ' / ' + (snaps.length - 1) + ' 步 · ' + tail + adv;
+  renderReplayList();
+}
+/* 30 轮：复盘逐步列表（可滚动 + 点击跳步 + 当前行高亮自动滚入视野） */
+function renderReplayList() {
+  const el = $('replayList');
+  if (!el || !G.replay || !G.replay.active) return;
+  const snaps = G.replay.snaps;
+  const cur = G.replay.idx;
+  const parts = [];
+  for (let i = 0; i < snaps.length; i++) {
+    const sp = snaps[i];
+    let row = '<span class="rn">' + i + '</span>' + sp.desc;
+    if (sp.note) row += ' <span class="rnote">' + sp.note + '</span>';
+    if (sp.adv) {
+      row += ' <span class="radv">建议:' + (sp.adv.label || sp.adv.desc)
+        + (sp.adv.detail ? '·' + sp.adv.detail : '') + '</span>';
+      if (sp.adv.predict) row += ' <span class="rnote">↺' + sp.adv.predict.desc + '</span>';
+    }
+    parts.push('<div class="rli' + (i === cur ? ' cur' : '') + '" data-i="' + i + '">' + row + '</div>');
+  }
+  el.innerHTML = parts.join('');
+  const curEl = el.children[cur];
+  if (curEl && curEl.scrollIntoView) curEl.scrollIntoView({ block: 'nearest' });
 }
 function enterReplay() {
   if (G.replay.active) return;
@@ -6218,18 +6406,85 @@ function enterReplay() {
   $('drawOverlay').classList.remove('show');
   $('replayBar').classList.add('show');
   showReplay(G.replay.snaps.length - 1);
-  toast('复盘模式：可逐步回看本局');
+  toast('复盘模式：逐步列表可点击跳步');
 }
 function exitReplay() {
   stopReplayPlay();
   if (!G.replay.active) return;
   G.replay.active = false;
   G.st = G.replay.base;
+  /* 30 轮：历史棋局回放结束 → 还原本局的快照列表（否则活局复盘会被历史记录顶掉） */
+  if (G.replay.hist && G.replay.histSnaps) {
+    G.replay.snaps = G.replay.histSnaps;
+    G.replay.histSnaps = null; G.replay.hist = false;
+    G.replay.idx = Math.max(0, G.replay.snaps.length - 1);
+  }
   const bn27 = $('btnNew'); bn27.disabled = false; bn27.classList.remove('dimmed');
   $('replayBar').classList.remove('show');
   G.adviceFor = -1; G.advice = null; G.adviceToken++;   // 退出复盘 → 重新计算/显示出子建议
   render();
   if (!G.noAI && !G.st.winner && !G.st.draw) maybeAI();
+}
+/* 30 轮：打开历史棋局列表 */
+function openHist() {
+  const arr = loadHist();
+  const line = document.createElement('div');
+  line.className = 'histli';
+  line.style.background = 'transparent';
+  line.style.border = 'none';
+  line.style.padding = '0 2px';
+  line.textContent = statsLine() + ' · 共 ' + arr.length + ' 局';
+  const list = $('histList');
+  list.innerHTML = '';
+  list.appendChild(line);
+  if (!arr.length) {
+    const empty = document.createElement('div');
+    empty.style.cssText = 'font-size:11px;color:#8fa2c8;padding:8px 2px';
+    empty.textContent = '还没有历史棋局 —— 打完一局会自动存进来';
+    list.appendChild(empty);
+  }
+  arr.forEach((r, i) => {
+    const row = document.createElement('div');
+    row.className = 'histli';
+    const resTxt = r.res === 'w' ? '胜' : r.res === 'l' ? '负' : '和';
+    const date = new Date(r.t || 0);
+    const ds = (date.getMonth() + 1) + '/' + date.getDate() + ' ' +
+      ('0' + date.getHours()).slice(-2) + ':' + ('0' + date.getMinutes()).slice(-2);
+    const meta = document.createElement('div');
+    meta.className = 'hmeta';
+    meta.innerHTML = '<div>#' + (arr.length - i) + ' · ' + resTxt + ' · ' + LEVELS[r.lv | 0].name +
+      ' · ' + ds + '</div><div style="color:#8fa2c8;font-size:10px">' +
+      (r.moves ? r.moves.length : 0) + ' 步 · 含当时AI建议</div>';
+    const btn = document.createElement('button');
+    btn.className = 'btn accent';
+    btn.textContent = '复盘';
+    btn.addEventListener('click', () => { $('histOverlay').classList.remove('show'); loadHistGame(i); });
+    row.appendChild(Object.assign(document.createElement('span'),
+      { className: 'hres ' + (r.res || 'd'), textContent: resTxt }));
+    row.appendChild(meta);
+    row.appendChild(btn);
+    list.appendChild(row);
+  });
+  $('histOverlay').classList.add('show');
+}
+/* 30 轮：从历史记录重演并进入复盘（不打断当前活局：退出复盘时还原本局快照） */
+function loadHistGame(i) {
+  const arr = loadHist();
+  const rec = arr[i];
+  if (!rec) { toast('该记录已不存在'); return; }
+  const snaps = rebuildSnaps(rec);
+  if (snaps.length < 2) { toast('该局记录太短，无法复盘'); return; }
+  if (!G.replay.histSnaps) G.replay.histSnaps = G.replay.snaps;   // 备份活局快照
+  G.replay.hist = true;
+  G.replay.snaps = snaps;
+  if (!G.replay.active) {
+    G.replay.base = cloneState(G.st);
+    G.replay.active = true;
+    const bn27 = $('btnNew'); bn27.disabled = true; bn27.classList.add('dimmed');
+    $('replayBar').classList.add('show');
+    toast('历史复盘：第 ' + (i + 1) + ' 局（' + LEVELS[rec.lv | 0].name + '）');
+  }
+  showReplay(snaps.length - 1);
 }
 function toggleReplayPlay() {
   if (G.replay.timer) { stopReplayPlay(); return; }
@@ -6277,7 +6532,8 @@ function finish() {
     t.textContent = '你输了'; t.className = 'ovtitle lose';
     SFX.lose();
   }
-  sub.textContent = tail;
+  registerResult(st);   // 30 轮：战绩计数 + 本局入历史（只在真正终局时走一次）
+  sub.textContent = tail + ' · ' + statsLine();
   ov.classList.add('show');
 }
 
@@ -6451,7 +6707,9 @@ function newGame(seed, skipAI, randomFirst) {
   G.lastKey = null; G.lastSrc = null; G.popKey = null; G.busy = false;
   G.drawNote = ''; G.pendingDraw = false; G.drawDeclinedAt = -1;
   $('drawOverlay').classList.remove('show');
-  G.replay = { active: false, snaps: [], idx: 0, base: null, timer: null };
+  G.replay = { active: false, snaps: [], idx: 0, base: null, timer: null,
+               hist: false, histSnaps: null };   // 30 轮：历史回放状态随新局清空
+  G.statsCounted = false;   // 30 轮：新局重新计战绩
   recordSnap(null, null, null, null, null);   // 第 0 步：开局快照
   G.aiToken++;                       // 作废上一局已排队的 AI 回合
   G.thinking = null;
@@ -6591,6 +6849,20 @@ $('btnRNext').addEventListener('click', () => { stopReplayPlay(); showReplay(G.r
 $('btnRLast').addEventListener('click', () => { stopReplayPlay(); showReplay(G.replay.snaps.length - 1); });
 $('btnRPlay').addEventListener('click', toggleReplayPlay);
 $('btnRExit').addEventListener('click', exitReplay);
+/* 30 轮：历史棋局 + 复盘逐步列表（事件委托点击跳步） */
+$('btnHist').addEventListener('click', openHist);
+$('btnHistClose').addEventListener('click', () => { $('histOverlay').classList.remove('show'); });
+$('btnHistClear').addEventListener('click', () => {
+  if (!persistDisabled()) { try { localStorage.removeItem(HIST_KEY); } catch (e) {} }
+  openHist();   // 清空后重渲染列表
+});
+$('replayList').addEventListener('click', e => {
+  const row = e.target && e.target.closest ? e.target.closest('.rli') : null;
+  if (!row) return;
+  const i = row.getAttribute('data-i') | 0;
+  stopReplayPlay();
+  showReplay(i);
+});
 
 /* ══════════════ 启动（支持 ?seed=1&advance=40 用于快速预览） ══════════════ */
 function autoAdvance(n) {
@@ -7208,6 +7480,70 @@ function runUiSelfTest() {
     T('退出复盘后重开按钮恢复可用', $('btnNew').disabled === false && G.seed === seedBefore);
   }
 
+  // 28) 30 轮：胜率积分 + 历史棋局存取/种子重演 + 复盘逐步建议列表
+  {
+    /* ① 战绩登记：和棋 ⇒ d+1、积分+4、只计一次；观战局不计 */
+    G.noAI = false; G.watch = false;
+    const st0 = Object.assign({}, G.stats);
+    G.statsCounted = false;
+    registerResult({ draw: true });
+    T('战绩登记：和棋 ⇒ d+1、积分+4（初级 10+0×5 胜 / 和 4 / 负 0）',
+      G.stats.d === st0.d + 1 && G.stats.score === st0.score + 4 && G.statsCounted === true);
+    registerResult({ draw: true });
+    T('战绩登记防重入（finish 重入/存档恢复不重复计数）',
+      G.stats.d === st0.d + 1 && G.stats.score === st0.score + 4);
+    T('战绩行格式（x胜 y负 z和 · 胜率 · 积分）',
+      /^\d+胜 \d+负 \d+和 · 胜率 (\d+%|—) · 积分 \d+$/.test(statsLine().replace(/^战绩 /, '')));
+    G.noAI = true;
+    /* ② 历史记录构建 + 种子重演往返 */
+    newGame(813, true);
+    setupFlipToPlay('R');
+    for (let i = 0; i < 3 && !G.st.winner && !G.st.draw; i++) {
+      const acts28 = legalActions(G.st, G.st.currentSide);
+      const mv28 = acts28.find(a => a.kind === 'move') || acts28[0];
+      if (mv28) doAction(mv28, { desc: '某着法(1,2)→(2,1)', label: '机动', detail: '调整位置' });
+    }
+    const rec28 = buildHistRecord('w');
+    const advMove = rec28.advs.filter(x => x && x.label === '机动');   // 定色翻子无建议、走子有
+    T('历史记录携带种子/动作序列/每步当时建议',
+      rec28.seed === 813 && Array.isArray(rec28.moves) && rec28.moves.length === G.st.history.length
+      && Array.isArray(rec28.advs) && rec28.advs.length === G.st.history.length
+      && advMove.length >= 1 && advMove[advMove.length - 1].label === '机动'
+      && advMove[advMove.length - 1].detail === '调整位置');
+    const snaps2 = rebuildSnaps(rec28);
+    let descSame = snaps2.length === G.replay.snaps.length;
+    if (descSame) for (let i = 0; i < snaps2.length; i++) {
+      if (snaps2[i].desc !== G.replay.snaps[i].desc) { descSame = false; break; }
+    }
+    const last2 = snaps2[snaps2.length - 1], last1 = G.replay.snaps[G.replay.snaps.length - 1];
+    T('种子重演重建：步数/逐步描述/终局局面与原局一致',
+      descSame && last2.st.cellPiece.size === last1.st.cellPiece.size
+      && last2.st.winner === last1.st.winner && last2.st.currentSide === last1.st.currentSide
+      && last2.st.phase === last1.st.phase);
+    /* ③ 复盘列表渲染（滚动 + 跳步 + 当前行高亮 + 当时建议） */
+    enterReplay();
+    T('复盘逐步列表：行数==快照数、首行开局、当前行高亮、容器可滚动',
+      $('replayList').children.length === G.replay.snaps.length
+      && /开局/.test($('replayList').children[0].textContent)
+      && $('replayList').querySelector('.rli.cur')
+      && getComputedStyle($('replayList')).overflowY === 'auto');
+    T('复盘当前步显示「当时建议」',
+      G.replay.idx > 0 && $('replayInfo').textContent.indexOf('当时建议') >= 0);
+    exitReplay();
+    /* ④ 历史棋局回放：进入替换快照、退出还原本局 */
+    try { localStorage.setItem(HIST_KEY, JSON.stringify([rec28])); } catch (e) {}
+    const liveSnaps = G.replay.snaps;
+    loadHistGame(0);
+    T('历史棋局回放：进入复盘且快照换为重演版本',
+      G.replay.active === true && G.replay.hist === true && G.replay.snaps !== liveSnaps
+      && G.replay.snaps.length === snaps2.length);
+    exitReplay();
+    try { localStorage.removeItem(HIST_KEY); } catch (e) {}
+    T('退出历史复盘：快照还原本局活局（复盘不顶掉活局）',
+      G.replay.active === false && G.replay.snaps === liveSnaps && G.replay.hist === false);
+    T('历史面板元素就绪', !!$('btnHist') && !!$('histOverlay') && !!$('histList') && !!$('btnHistClose'));
+  }
+
   // 输出到覆盖层
   const ov = $('overlay'), card = ov.querySelector('.ovcard');
   ov.classList.add('show');
@@ -7298,6 +7634,7 @@ const qAdv = QS.has('advance') ? (+QS.get('advance') | 0) : 0;
 const autoStart = qAdv > 0 || QS.has('selftest') || QS_HAS_SELFPLAY;
 if (QS.has('native')) document.documentElement.classList.add('native-shell');
 ensureViewport();                 // 老内核忽略 meta viewport 时纠正（先于首次布局）
+G.stats = loadStats();            // 30 轮：启动即恢复历史战绩（胜率/积分）
 newGame(qSeed, autoStart);
 const didRestore = restoreGame();     // 先读旧存档，再武装保存（否则开局会把存档覆盖）
 persistenceArmed = true;
