@@ -1049,17 +1049,21 @@ TL.W.AB_TIME_MS = 1e9;
      '预置时顺手置 revealed → reveal 被拒（所以 _revealExpected 绝不能置）');
 
   /* P1③：炸弹 vs 地雷 = 同归于尽，但引擎**照样清雷**（推进旗门）。
-   *   AI 侧必须给正分，否则残局抱着炸弹不拆最后一颗雷。 */
+   *   AI 侧必须给正分，否则残局抱着炸弹不拆最后一颗雷。
+   *   31 轮收窄：敌司令/军长还在时炸雷按「浪费炸弹」罚 —— 这里预置
+   *   敌大子阵亡流水，模拟「大子已换光」的残局前提。 */
   ok(combat(P('R', BOMB), P('B', MINE)) === 'X', '引擎：炸弹撞雷 = 双亡');
   const ai = new TL.HeuristicAI('R', mulberry32(11), 0);
   const sc = newState(demoLayout());
   for (const c of sc.board.cells) { sc.cellPiece.set(c, null); sc.cellRevealed.set(c, false); }
   sc.phase = 'PLAY'; sc.currentSide = 'R';
+  sc.dead = [['B', '司令'], ['B', '军长']];
   const vBombMine = ai._scoreCombat(sc, P('R', BOMB), P('B', MINE));
-  ok(vBombMine > 0, 'AI：炸弹炸雷给正分 ' + vBombMine + '（旧实现 -200）');
+  ok(vBombMine > 0, 'AI：敌大子已亡时炸弹炸雷给正分 ' + vBombMine + '（旧实现 -200）');
   sc.blueMinesCleared = 2;
   ok(ai._scoreCombat(sc, P('R', BOMB), P('B', MINE)) > vBombMine,
      '炸弹炸掉最后一颗雷（旗门大开）额外加分');
+  sc.dead = [];
 
   /* P1③b：炸弹兑换必须**双边**算子力差。
    *   旧式 `+_val(dfn)*K` 让「我的司令撞对方炸弹」也拿到正分。 */
@@ -3031,8 +3035,13 @@ TL.W.AB_TIME_MS = 1e9;
      '③炸弹换敌炸弹属拆威胁，不误判为浪费');
   const stMineTgt = TL.cloneState(st22);
   stMineTgt.cellPiece.set('2,10', P('B', MINE));
+  /* 31 轮翻案：敌司令/军长还在时炸雷被 BOMB_MINE_HOLD_PEN 罚（负分）——
+   *   旧断言「炸雷恒正分」与新棋感冲突；路径有效性改用「大子已亡」前提验证。 */
+  ok(ai22._scoreCombat(stMineTgt, P('R', BOMB), P('B', MINE), 'R', '3,9', '2,10') < 0,
+     '③31轮：敌大子还在时炸明雷被威慑罚（负分，不再恒正）');
+  stMineTgt.dead = [['B', '司令'], ['B', '军长']];
   ok(ai22._scoreCombat(stMineTgt, P('R', BOMB), P('B', MINE), 'R', '3,9', '2,10') > 0,
-     '③炸弹炸明雷路径保持有效');
+     '③炸弹炸明雷路径保持有效（敌大子已亡前提）');
 
   /* ④ 真实选着：绝不炸排长，优先抢营或安全吃子 */
   const act22 = ai22.choose(mk22());
@@ -3536,6 +3545,161 @@ TL.W.AB_TIME_MS = 1e9;
   ok(legalR.length === 0 && stC29.winner === 'B' && stC29.winReason === 'nomove',
      '③无棋可走（合法动作 ' + legalR.length + ' 个）⇒ 轮到方判负（winner=' + stC29.winner
      + '/' + stC29.winReason + '）');
+}
+
+/* ═════════ 第 31 节（01-01）：炸弹别急着炸雷 —— 敌大子还在时按浪费炸弹罚 ═════════ */
+{
+  const lay31 = demoLayout();
+  const board31 = newState(lay31, 300).board;
+  const mk31 = (rev, dead, seed) => {
+    const st = newState(lay31, 300);
+    st.phase = 'PLAY'; st.currentSide = 'R'; st.dead = dead ? dead.map(d => [d[0], d[1]]) : [];
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    for (const [c, s, r] of rev) { st.cellPiece.set(c, P(s, r)); st.cellRevealed.set(c, true); }
+    const used = {};
+    for (const p of st.cellPiece.values()) if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    for (const [ds, drk] of st.dead) used[ds + '|' + drk] = (used[ds + '|' + drk] || 0) + 1;
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(P(s, r));
+    const rng = mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !board31.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    return st;
+  };
+  const ai31 = new TL.HeuristicAI('R', mulberry32(31), 0);
+  const B = TL.BOMB, M = TL.MINE;
+  const holdScore = TL.W.BOMB_TRADE + (150 - 220) * TL.W.BOMB_TRADE_K - TL.W.BOMB_MINE_HOLD_PEN;
+
+  /* ① 敌司令还活着（明置在场）⇒ 炸雷吃 BOMB_MINE_HOLD_PEN 硬罚（负分） */
+  const stA31 = mk31([['1,4', 'R', '炸弹'], ['1,5', 'B', '地雷'], ['2,5', 'B', '司令'],
+                      ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], [], 51);
+  ok(ai31._enemyBigThreat(stA31, 'R') === true
+     && ai31._scoreCombat(stA31, P('R', B), P('B', M)) === holdScore,
+     '①敌司令在场：炸雷被罚（实测 ' + ai31._scoreCombat(stA31, P('R', B), P('B', M)).toFixed(1)
+     + ' = holdScore ' + holdScore.toFixed(1) + '）');
+
+  /* ② 敌司令/军长都阵亡（公开流水）⇒ 放行给 MINE_BY_BOMB_LIVE 正分 */
+  const stB31 = mk31([['1,4', 'R', '炸弹'], ['1,5', 'B', '地雷'],
+                      ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']],
+                     [['B', '司令'], ['B', '军长']], 52);
+  ok(ai31._enemyBigThreat(stB31, 'R') === false
+     && ai31._scoreCombat(stB31, P('R', B), P('B', M)) === TL.W.MINE_BY_BOMB_LIVE,
+     '②敌大子确认阵亡：炸雷放行（实测 ' + ai31._scoreCombat(stB31, P('R', B), P('B', M)).toFixed(1)
+     + ' = ' + TL.W.MINE_BY_BOMB_LIVE + '）');
+
+  /* ③ 旗门将开（cleared=2）⇒ 大子还在也放行，且给 MINE_GATE_OPEN */
+  stA31.blueMinesCleared = 2;
+  ok(ai31._scoreCombat(stA31, P('R', B), P('B', M))
+     === TL.W.MINE_BY_BOMB_LIVE + TL.W.MINE_GATE_OPEN,
+     '③旗门将开：压过威慑顾虑直接炸（实测 '
+     + ai31._scoreCombat(stA31, P('R', B), P('B', M)).toFixed(1) + '）');
+  stA31.blueMinesCleared = 0;
+
+  /* ④ 我方工兵/炸弹已耗尽（公开流水）⇒ 满额 MINE_BY_BOMB（这是唯一排雷手段） */
+  const stC31 = mk31([['1,4', 'R', '炸弹'], ['1,5', 'B', '地雷'], ['2,5', 'B', '司令'],
+                      ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']],
+                     [['R', '工兵'], ['R', '工兵'], ['R', '工兵']], 53);
+  ok(ai31._hasClearance(stC31, 'R') === false
+     && ai31._scoreCombat(stC31, P('R', B), P('B', M)) === TL.W.MINE_BY_BOMB,
+     '④无工兵：炸弹是唯一排雷手段（实测 '
+     + ai31._scoreCombat(stC31, P('R', B), P('B', M)).toFixed(1) + ' = ' + TL.W.MINE_BY_BOMB + '）');
+
+  /* ⑤ 根层开关对照：BOMB_MINE_HOLD_PEN 置 0 后炸雷分应回升 ≥120
+   *    （证明罚确实经 _scoreCombat 传到根层；端到端选着夹具噪声大，不做全盘 choose 断言） */
+  stA31.currentSide = 'R'; ai31._nodes = 0;
+  const acts31 = TL.legalActions(stA31, 'R').filter(a => a.kind === 'move');
+  const mineAct = acts31.find(a => a.src === '1,4' && a.dst === '1,5');
+  const ctx31 = { hunger: 0, probe: 0, march: null };
+  const eMine = mineAct ? ai31._rootExtra(stA31, 'R', mineAct, ctx31) : null;
+  ok(mineAct && eMine !== null, '⑤炸雷动作在根候选中可达（截图局面复现）');
+  const kHold = TL.W.ROOT_BOMB_MINE_HOLD_PEN;
+  TL.W.ROOT_BOMB_MINE_HOLD_PEN = 0;
+  const eMineOff = ai31._rootExtra(stA31, 'R', mineAct, ctx31);
+  TL.W.ROOT_BOMB_MINE_HOLD_PEN = kHold;
+  ok(eMineOff - eMine >= kHold - 1,
+     '⑤根层收到威慑罚：罚 OFF ' + eMineOff.toFixed(1) + ' → ON ' + eMine.toFixed(1)
+     + '（差 ' + (eMineOff - eMine).toFixed(1) + ' ≥ ' + kHold + '）');
+}
+
+
+/* ══════════ 32) 中营分级进场补全（营→营同口径）+ 工兵挖雷安全闸 ══════════ */
+{
+  const lay32 = demoLayout();
+  const board32 = newState(lay32, 300).board;
+  const mk32 = (rev, seed) => {
+    const st = newState(lay32, 300);
+    st.phase = 'PLAY'; st.currentSide = 'R'; st.dead = [];
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    for (const [c, s, r] of rev) { st.cellPiece.set(c, P(s, r)); st.cellRevealed.set(c, true); }
+    const used = {};
+    for (const p of st.cellPiece.values()) if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(P(s, r));
+    const rng = mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !board32.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    return st;
+  };
+  const ai32 = new TL.HeuristicAI('R', mulberry32(32), 0);
+  const ctx32 = { hunger: 0, probe: 0, march: null };
+
+  /* ① 营→营进中营同 28 轮口径：无威胁不吃「抢营升级」分；敌明子一步可进领急迫分
+   *    夹具：红旅长坐营 (1,7)，蓝军旗明置 (1,8) 紧邻中营 (2,8) ⇒ cs.flag=1，各营全空 ⇒ urg=0 */
+  const stA32 = mk32([['1,7', 'R', '旅长'], ['1,8', 'B', '军旗'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 201);
+  const mvCtr = { kind: 'move', src: '1,7', dst: '2,8' };
+  ok(TL.legalActions(stA32, 'R').some(a => a.src === '1,7' && a.dst === '2,8'),
+     '①前置：(1,7)→(2,8) 是合法走法');
+  ok(ai32._campStrategic(stA32, '2,8', 'R').flag === 1 && ai32._campContested(stA32, '2,8', 'R') === 0,
+     '①前置：(2,8) 紧邻敌明旗（有升级分）但无被抢威胁');
+  const eCtr0 = ai32._rootExtra(stA32, 'R', mvCtr, ctx32);
+  /* 牙齿：urg=0 时与「抹掉战略价值的同动作」同分 —— 升级分被闸门归零；
+   *   若闸门失效（变异），eCtr0 会多出 OPENING+FLAG+SWITCH+BIG_FIT = 76 分，断言立刻抓红 */
+  const origStrat32 = ai32._campStrategic.bind(ai32);
+  const origUpg32 = ai32._isCampUpgrade.bind(ai32);
+  ai32._campStrategic = (st, c, v) => c === '2,8' ? { flag: 0, mine: 0, val: 0 } : origStrat32(st, c, v);
+  /* 只抹 (2,8) 的战略值 ⇒ 升级分与中营闸门都不触发；但保留该动作的
+   * _isCampUpgrade 豁免（营→营互跳罚豁免是动作层另一机制，不属本闸门） */
+  ai32._isCampUpgrade = (st, a, v) => origUpg32(st, a, v)
+    || (a && a.kind === 'move' && a.src === '1,7' && a.dst === '2,8');
+  const eNeutral = ai32._rootExtra(stA32, 'R', mvCtr, ctx32);
+  ai32._campStrategic = origStrat32; ai32._isCampUpgrade = origUpg32;
+  ok(Math.abs(eCtr0 - eNeutral) < 1e-9,
+     '①urg=0：进中营不吃任何抢营升级分（与无战略价值基线同分，差 ' + Math.abs(eCtr0 - eNeutral).toFixed(3) + '）');
+  const stB32 = TL.cloneState(stA32);
+  stB32.cellPiece.set('3,8', P('B', '师长')); stB32.cellRevealed.set('3,8', true);
+  ok(ai32._campContested(stB32, '2,8', 'R') === 1, '①前置：蓝师长一步可进中营 ⇒ urg=1');
+  const eCtr1 = ai32._rootExtra(stB32, 'R', mvCtr, ctx32);
+  ok(eCtr1 - eCtr0 >= TL.W.ROOT_CENTER_CAMP_URGENT_BIAS - 1,
+     '①urg=1 领急迫加分（差 ' + (eCtr1 - eCtr0).toFixed(1) + ' ≥ ' + TL.W.ROOT_CENTER_CAMP_URGENT_BIAS + '）');
+
+  /* ② 工兵挖雷安全闸：落点被敌明师长一步可吃 ⇒ 硬罚；无威胁/旗门将开 ⇒ 不罚
+   *    夹具：红工兵(3,2)、蓝地雷(4,3)、蓝师长(4,4)（邻 (4,3) 但不邻 (3,2)，无噪声） */
+  const stC32 = mk32([['3,2', 'R', '工兵'], ['4,3', 'B', '地雷'], ['4,4', 'B', '师长'],
+                      ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 202);
+  const mvDig = { kind: 'move', src: '3,2', dst: '4,3' };
+  ok(ai32._recaptureRisk(stC32, '4,3', 'R', P('R', '工兵')) > 0,
+     '②前置：挖雷落点 (4,3) 被蓝明师长一步盯住');
+  const scRisk = ai32._scoreCombat(stC32, P('R', '工兵'), P('B', '地雷'), 'R', '3,2', '4,3');
+  ok(scRisk === TL.W.MINE_BY_ENGINEER - TL.W.ENG_MINE_RISK_PEN,
+     '②动作层：挖雷分 ' + scRisk + ' = ' + TL.W.MINE_BY_ENGINEER + '−' + TL.W.ENG_MINE_RISK_PEN + '（工兵必须安全）');
+  const stSafe32 = TL.cloneState(stC32);
+  stSafe32.cellPiece.set('4,4', null); stSafe32.cellRevealed.set('4,4', false);
+  ok(ai32._scoreCombat(stSafe32, P('R', '工兵'), P('B', '地雷'), 'R', '3,2', '4,3') === TL.W.MINE_BY_ENGINEER,
+     '②对照：无威胁时工兵安全挖雷足额 ' + TL.W.MINE_BY_ENGINEER);
+  const stGate32 = TL.cloneState(stC32); stGate32.blueMinesCleared = 2;
+  ok(ai32._scoreCombat(stGate32, P('R', '工兵'), P('B', '地雷'), 'R', '3,2', '4,3')
+     === TL.W.MINE_BY_ENGINEER + TL.W.MINE_GATE_OPEN,
+     '②旗门将开：最后一雷（第 3 颗）不罚照挖');
+  const eDig = ai32._rootExtra(stC32, 'R', mvDig, ctx32);
+  const kEng = TL.W.ROOT_ENG_MINE_RISK_PEN;
+  TL.W.ROOT_ENG_MINE_RISK_PEN = 0;
+  const eDigOff = ai32._rootExtra(stC32, 'R', mvDig, ctx32);
+  TL.W.ROOT_ENG_MINE_RISK_PEN = kEng;
+  ok(eDigOff - eDig >= kEng - 1,
+     '②根层硬罚到账：罚 OFF ' + eDigOff.toFixed(1) + ' → ON ' + eDig.toFixed(1)
+     + '（差 ' + (eDigOff - eDig).toFixed(1) + ' ≥ ' + kEng + '）');
 }
 
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');

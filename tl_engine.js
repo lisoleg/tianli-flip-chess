@@ -999,6 +999,9 @@ const W = {
   MINE_BY_ENGINEER: 800,
   MINE_BY_BOMB: 520,        // 炸弹扫雷：工兵已耗尽时的满额值（见 MINE_BY_BOMB_LIVE）
   MINE_BY_BOMB_LIVE: 100,   // 我方还有排雷能力时的炸雷分：必须 < 兑师长(140)，否则抢走炸弹
+  BOMB_MINE_HOLD_PEN: 120,  // 31 轮：敌司令/军长还在（公开账本未见阵亡）时炸雷硬罚——
+                            //   炸弹与雷同归于尽后对大子的威慑就没了，雷留给工兵挖
+  ROOT_BOMB_MINE_HOLD_PEN: 120, // 根层硬罚（不经 inst clamp，同 ROOT_BOMB_WASTE_PEN 口径）
   EVAL_SCARCITY_K: 1.0,     // 稀缺资源溢价系数（0=关闭，用于 A/B）
   /* ── 10-21 第九轮：暗子期望子力用哪张表（A/B 开关）─────────────────────────
    * 评审建议「暗池期望应该用 MATERIAL_VALUE（真子力）而不是 MOVE_ORDER_VALUE（排序值）」。
@@ -1440,6 +1443,11 @@ const W = {
    *   动作分上给明确负分压住逼近雷区的 +34 导向；行营（明子不可吃）与主动拆弹
    *   （吃炸弹本体、双方同归于尽）不适用。 */
   ENG_BOMB_DANGER: 130,
+  /* 32 轮用户棋感：工兵挖雷后若会被敌明子一步吃掉，这颗雷就别急着挖——
+   *   雷永远在那儿等着，工兵（全盘唯一排雷资源）没了就再也没机会。
+   *   旗门将开（cleared+1≥3，最后一雷）不罚——最后一挖哪怕换也要换。 */
+  ENG_MINE_RISK_PEN: 620,        // 动作分：挖雷落点被敌明子一步可吃 ⇒ 从 MINE_BY_ENGINEER 里扣
+  ROOT_ENG_MINE_RISK_PEN: 650,  // 根层硬罚（不经 INSTANT_CLAMP，同 ROOT_BOMB_WASTE_PEN 口径）
   /* ⚠ 10-21 置 0（用户反馈⑦「太爱翻子」）：这条给**所有** reveal 加了一个平坦加分，
    *   最高 12×3 = 36 分，**直接加在 α-β 的根值上**。而实测同局面下 moves 的动作分
    *   本来就比 reveal 平均高 28.1 分 —— 36 > 28 ⇒ 这条足以把整条排序翻过来。
@@ -2141,17 +2149,30 @@ class HeuristicAI {
     this._pool(st);
     this._poolNowSt = st;
     const bel = this._belief(st);
+    /* 32 轮：静态兜底同样给出候选对比（推算过程），别只丢一句结论 */
+    const scored = [];
     let best = acts[0], bs = -Infinity, bp = null;
     for (const a of acts) {
       // 23 轮：预算截断兜底也必须把暗子概率期望算进去，且给出本步规划依据
       const p = this._beliefPlan(st, side, a, bel);
       const s = this._scoreRaw(st, a, side) + p.ev * W.ROOT_BELIEF_PLAN_K;
+      scored.push({ a, s });
       if (s > bs) { bs = s; best = a; bp = p; }
     }
+    scored.sort((x, y) => y.s - x.s);
+    const others = scored.slice(1, 4).map(r => {
+      const tag = this._actionTag(st, r.a);
+      return {
+        desc: r.a.kind === 'reveal' ? ('翻(' + r.a.target + ')') : (r.a.src + '>' + r.a.dst),
+        label: (tag && tag.label) || '机动',
+        gap: Math.round(scored[0].s - r.s),
+      };
+    });
     this.lastChoice = {
       phase: 'PLAY', side, depth: 0,
       desc: best.kind === 'reveal' ? ('翻(' + best.target + ')') : (best.src + '>' + best.dst),
-      label: '静态最优', detail: '按子力、战术与暗子概率期望取最优', margin: null, alts: [],
+      label: '静态最优', detail: '按子力、战术与暗子概率期望取最优',
+      margin: others.length ? others[0].gap : null, alts: others,
     };
     if (bp && bp.why) this.lastChoice.plan = bp;
     this._poolNow = null; this._poolNowSt = null;
@@ -2400,9 +2421,17 @@ class HeuristicAI {
         const cs = this._campStrategic(st, a.dst, side);
         const hand = isCamp(st.board, a.src) && this._campHandoff(st, a.src, side, atk);
         if (cs.val > 0 || hand) {
-          s += (W.ROOT_CAMP_OPENING + cs.val + (matval(atk) >= 250 ? W.ROOT_CAMP_BIG_FIT : 0)
-                       + (isCamp(st.board, a.src) ? W.ROOT_CAMP_SWITCH_BIAS : 0)
-                       + (hand ? W.ROOT_CAMP_HANDOFF : 0)) * cf;
+          let up = W.ROOT_CAMP_OPENING + cs.val + (matval(atk) >= 250 ? W.ROOT_CAMP_BIG_FIT : 0)
+                         + (isCamp(st.board, a.src) ? W.ROOT_CAMP_SWITCH_BIAS : 0)
+                         + (hand ? W.ROOT_CAMP_HANDOFF : 0);
+          /* 32 轮：营→营进中营同 28 轮口径 —— 中营没被对方抢的危险就不急着进，
+           *   「扛旗桥头堡」价值等有威胁时再兑现（urg=1 加急分）；让营(hand)价值独立保留。 */
+          if (this._isCenterCamp(a.dst)) {
+            const urg2 = this._campContested(st, a.dst, side);
+            if (urg2 === 0) up = hand ? W.ROOT_CAMP_HANDOFF : 0;
+            else if (urg2 === 1) up += W.ROOT_CENTER_CAMP_URGENT_BIAS;
+          }
+          s += up * cf;
           // 弃中营（2,3/2,8）去非中营要按静态值扣回：中营控制力最强，别拿它换普通边营
           if (this._isCenterCamp(a.src) && !this._isCenterCamp(a.dst)) {
             s -= W.EVAL_CAMP_CENTER * W.ROOT_CAMP_MID_ABANDON * cf;
@@ -2446,6 +2475,24 @@ class HeuristicAI {
           && dfn.side !== side && st.cellRevealed.get(a.dst)
           && !isBomb(dfn) && !isMine(dfn) && !isFlag(dfn) && matval(dfn) < 500) {
         s -= W.ROOT_BOMB_WASTE_PEN + (isCamp(st.board, a.src) ? W.BOMB_CAMP_WASTE_PEN : 0);
+      }
+      // 31 轮：敌司令/军长还在（公开账本未见阵亡）时炸雷 = 浪费炸弹（不经 inst clamp）。
+      //   旗门将开（cleared+1≥3）或我方已无工兵时不罚——那两种炸雷是对的。
+      if (W.ROOT_BOMB_MINE_HOLD_PEN && atk && isBomb(atk) && dfn && isMine(dfn)
+          && dfn.side !== side && st.cellRevealed.get(a.dst)
+          && (side === 'R' ? st.blueMinesCleared : st.redMinesCleared) + 1 < 3
+          && this._hasClearance(st, side) && this._enemyBigThreat(st, side)) {
+        s -= W.ROOT_BOMB_MINE_HOLD_PEN;
+      }
+      /* 32 轮：工兵挖雷后会被敌明子一步吃掉 = 排雷钥匙白送（硬罚不经 clamp；
+       *   动作层的 ENG_MINE_RISK_PEN 到根层会被 INSTANT_CLAMP 截掉一半以上）。
+       *   行营落点免疫；旗门将开（最后一雷）不罚。 */
+      if (W.ROOT_ENG_MINE_RISK_PEN && atk && isEngineer(atk) && dfn && isMine(dfn)
+          && dfn.side !== side && st.cellRevealed.get(a.dst)
+          && (side === 'R' ? st.blueMinesCleared : st.redMinesCleared) + 1 < 3
+          && !isCamp(st.board, a.dst)
+          && this._recaptureRisk(st, a.dst, side, atk) > 0) {
+        s -= W.ROOT_ENG_MINE_RISK_PEN;
       }
       // 12-31：把棋放到敌明司令/军长/炸弹一步可杀的位置 = 白送（进营免疫）
       if (W.ROOT_BIG_ADJ_PEN_K && atk && !dfn && !isCamp(st.board, a.dst)) {
@@ -3767,6 +3814,11 @@ class HeuristicAI {
       for (const [c, p] of st.cellPiece) if (p && !st.cellRevealed.get(c)) dark++;
       march = d1 !== undefined && (d0 === undefined || d1 < d0)
         && (d1 <= 4 || dark <= 12);
+      /* 32 轮：march 目标是中营时同 28 轮口径 —— 没被抢的危险就不向中营行军，
+       *   别让「营位升级第一步」旁路掉中营分级进场。 */
+      if (march && this._isCenterCamp(a.dst) && this._campContested(st, a.dst, view) === 0) {
+        march = false;
+      }
     }
     /* 28 轮用户棋感：没有更大己方明子接手时，旧营会被敌明子一步踏进 ⇒
      *   「让营」= 白送（师长蹲进旧营等吃团长），march 加分一并取消。 */
@@ -3846,6 +3898,18 @@ class HeuristicAI {
     }
     const pool = this._pool(st);
     return (pool[side] && pool[side][ENGINEER] || 0) >= 0.5;
+  }
+
+  /* 31 轮：敌司令/军长是否仍具威慑价值（纯公开信息，绝不读暗子）。
+   *   编制里司令/军长各只有 1 枚：公开阵亡流水（st.dead）里记了就是没了；
+   *   没记就是「明活或暗藏」——两种都值得炸弹留着牵制。 */
+  _enemyBigThreat(st, side) {
+    const opp = side === 'R' ? 'B' : 'R';
+    const deadSet = new Set((st.dead || []).filter(d => d[0] === opp).map(d => d[1]));
+    for (const rk of ['司令', '军长']) {
+      if (!deadSet.has(rk)) return true;
+    }
+    return false;
   }
 
   /* 翻格评分（用户技巧三/六/七：中盘翻子 + 记子 + 残局）：
@@ -4113,14 +4177,17 @@ class HeuristicAI {
       // 炸弹扫雷：雷清掉（推进旗门），炸弹也没了
       if (isMine(dfn)) {
         const cleared = side === 'R' ? st.blueMinesCleared : st.redMinesCleared;
-        /* 10-21 用户棋感 ④「炸弹不去炸司令而是去炸其他子」——根因是数值，不是 bug：
-         *   按 MATERIAL_VALUE 算，炸弹兑司令 (900−220)×0.5 = 340，兑军长 240，兑师长 140；
-         *   而这里满额 MINE_BY_BOMB 原本给 520 —— **炸雷永远压过炸司令**。
-         *   军棋常识：雷用工兵挖（工兵不死），炸弹留给司令/军长。
-         *   所以只要我方还有排雷能力，就把炸雷压到「兑师长」之下（100）；
-         *   工兵耗尽（或这是开门的最后一雷）才给满额。 */
+        const gate = cleared + 1 >= 3;
+        /* 31 轮用户棋感：炸弹不用急着炸雷 —— 炸弹与雷同归于尽后，对敌司令/军长
+         *   的威慑就没了。敌大子还在（公开账本未见阵亡）且我方仍有工兵排雷时，
+         *   炸雷按「浪费炸弹」罚；只有 ①旗门将开 ②我方已无工兵（炸弹是唯一排雷
+         *   手段）③敌司令/军长确认阵亡 才放行。 */
+        if (!gate && this._hasClearance(st, side) && this._enemyBigThreat(st, side)) {
+          return W.BOMB_TRADE + (matval(dfn) - matval(atk)) * W.BOMB_TRADE_K
+            - W.BOMB_MINE_HOLD_PEN;
+        }
         const v = this._hasClearance(st, side) ? W.MINE_BY_BOMB_LIVE : W.MINE_BY_BOMB;
-        return v + (cleared + 1 >= 3 ? W.MINE_GATE_OPEN : 0);
+        return v + (gate ? W.MINE_GATE_OPEN : 0);
       }
       // 22 轮：炸弹只配换 ≥师长(500)、炸雷或拆敌炸弹；换排长等小子是浪费
       //   全盘唯一能杀最高子的战略资源，坐行营时更要守住威慑位。
@@ -4141,7 +4208,15 @@ class HeuristicAI {
     if (isMine(dfn)) {
       if (!isEngineer(atk)) return W.EAT_LOSE_PENALTY;
       const cleared = side === 'R' ? st.blueMinesCleared : st.redMinesCleared;
-      return W.MINE_BY_ENGINEER + (cleared + 1 >= 3 ? W.MINE_GATE_OPEN : 0);
+      /* 32 轮：挖完这颗雷后工兵会被敌明子一步吃掉 ⇒ 排雷钥匙白送。
+       *   雷可以等，工兵必须安全；行营落点免疫（明子不可吃）；旗门将开不罚。 */
+      let v = W.MINE_BY_ENGINEER + (cleared + 1 >= 3 ? W.MINE_GATE_OPEN : 0);
+      if (W.ENG_MINE_RISK_PEN && dst && !isCamp(st.board, dst)
+          && cleared + 1 < 3
+          && this._recaptureRisk(st, dst, side, atk) > 0) {
+        v -= W.ENG_MINE_RISK_PEN;
+      }
+      return v;
     }
     const av = mval(atk), dv = mval(dfn);
     if (av > dv) {

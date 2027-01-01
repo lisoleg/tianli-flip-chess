@@ -93,6 +93,8 @@ body{
 .avatar .avsvg{display:block;width:100%;height:100%}
 .avatar.enemy{border-color:#d7a766;box-shadow:0 0 0 1px #6b4b2a,0 0 9px rgba(60,130,220,.35)}  /* AI · 蓝方 */
 .avatar.me   {border-color:#e5b56e;box-shadow:0 0 0 1px #6b4b2a,0 0 13px rgba(108,240,90,.75)} /* 玩家 · 红方(当前受控) */
+/* 32 轮：头像可点 → 对局统计浮层 */
+.avatar.enemy,.avatar.me{cursor:pointer}
 
 .pmeta{min-width:0;flex:1;overflow:hidden}
 .pname{display:flex;align-items:center;gap:5px;font-size:13px;color:#f5f2eb;font-weight:700;letter-spacing:.3px;
@@ -356,7 +358,8 @@ background:linear-gradient(165deg,var(--blue-a),var(--blue-b));
   padding:5px 9px 6px;border-radius:8px;text-align:left;
   background:rgba(14,20,32,.86);border:1px solid rgba(90,140,220,.42);
   font-size:10.5px;line-height:1.45;color:#cdd9ef;
-  display:none;height:96px;overflow:auto;
+  display:none;height:168px;overflow-y:auto;overflow-x:hidden;
+  /* 32 轮：建议给完整推算过程 ⇒ 面板加高（96→168）+ 纵向滚动条，长文不再截断 */
   box-shadow:0 3px 12px rgba(0,0,0,.4);
 }
 /* 固定高度：思路/建议文案长短变化不引起棋盘尺寸重算（消除每步闪一下） */
@@ -533,7 +536,7 @@ color:var(--dim);margin-bottom:16px}
       </div>
       <div class="pmode">
         <div class="mtitle" id="modeTitle">翻翻棋-初级</div>
-        <div class="mstep" id="stepText">第 1 步</div>
+        <div class="mstep" id="stepText">第 1 步 · 共 0 局</div>
       </div>
       <div class="topactions">
         <button class="btn" id="btnDraw" title="向 AI 提议和棋">提和</button>
@@ -592,6 +595,15 @@ color:var(--dim);margin-bottom:16px}
         <div class="ovbtns">
           <button class="btn" id="btnHistClear">清空</button>
           <button class="btn accent" id="btnHistClose">关闭</button>
+        </div>
+      </div>
+    </div>
+    <div class="overlay" id="statsOverlay">
+      <div class="ovcard" style="max-width:94%;width:320px">
+        <div class="ovtitle" style="color:#9ff0b4;text-shadow:0 0 16px rgba(120,240,150,.5)">对局统计</div>
+        <div class="ovsub" id="statsBody" style="text-align:left;line-height:1.8"></div>
+        <div class="ovbtns">
+          <button class="btn accent" id="btnStatsClose">关闭</button>
         </div>
       </div>
     </div>
@@ -1079,13 +1091,14 @@ function render() {
     if (el._inner !== inner) { el.innerHTML = inner; el._inner = inner; }
   }
 
-  // HUD
+  // HUD（32 轮：标题常驻显示双方累计对局局数）
   const thinkTxt = G.thinking ? (' · ' + (G.thinking === 'R' ? '红方' : '蓝方') + '思考中') : '';
+  const totalTxt = ' · 共 ' + (G.stats.w + G.stats.l + G.stats.d) + ' 局';
   $('stepText').textContent = G.replay.active
     ? ('复盘 第 ' + G.replay.idx + ' 步')
     : (st.phase === 'SETUP'
-        ? ('定色阶段 · 颜色未定 · ' + (G.firstSide === 'R' ? '你先翻棋' : 'AI 先翻棋') + thinkTxt)
-        : ('第 ' + Math.max(1, st.history.length) + ' 步' + thinkTxt));
+        ? ('定色阶段 · 颜色未定 · ' + (G.firstSide === 'R' ? '你先翻棋' : 'AI 先翻棋') + totalTxt + thinkTxt)
+        : ('第 ' + Math.max(1, st.history.length) + ' 步' + totalTxt + thinkTxt));
   // 定色期双方颜色未定：两条存量条都显示「全场合计」（颜色中性），定色后再分归属
   const legSide = st.phase === 'SETUP' ? 'ALL' : null;
   buildLegend($('legendTop'), legSide || G.aiSide);
@@ -1109,6 +1122,14 @@ function reasonBlock(rc, side, isAdvice) {
     const a0 = rc.alts[0];
     if (rc.margin <= 0) html += '<br><span class="ralt">次优「' + a0.desc + '」' + altDelta(a0) + ' 分值接近（含难度抖动）</span>';
     else html += '<br><span class="ralt">领先次优「' + a0.desc + '」' + altDelta(a0) + ' ' + rc.margin + ' 分</span>';
+  }
+  // 32 轮用户要求：给具体推算过程 —— 候选逐个列出分差（分差 = 所选分 − 该候选分）
+  if (rc.alts && rc.alts.length > 1) {
+    html += '<br><span class="rfacts">推算过程 · 候选对比（分差越大越优）：</span>';
+    for (const x of rc.alts) {
+      html += '<br><span class="ralt">· ' + x.desc + ' ' + altDelta(x)
+        + (x.gap !== undefined ? ' −' + x.gap + ' 分' : '') + '</span>';
+    }
   }
   // 18 轮：对手最强回应预测（引擎 lastChoice.predict，只读公开信息）
   if (rc.predict) html += '<br><span class="ralt">预判对手回应：「' + rc.predict.desc + '」·' + rc.predict.label + '</span>';
@@ -1437,9 +1458,12 @@ function loadStats() {
   try {
     const d = JSON.parse(localStorage.getItem(STATS_KEY) || 'null');
     if (d && typeof d.w === 'number' && typeof d.l === 'number'
-        && typeof d.d === 'number' && typeof d.score === 'number') return d;
+        && typeof d.d === 'number' && typeof d.score === 'number') {
+      d.as = (typeof d.as === 'number') ? d.as : 0;   // 32 轮：AI 积分（旧存档补 0）
+      return d;
+    }
   } catch (e) {}
-  return { w: 0, l: 0, d: 0, score: 0 };
+  return { w: 0, l: 0, d: 0, score: 0, as: 0 };
 }
 function saveStats() {
   if (persistDisabled()) return false;
@@ -1448,7 +1472,21 @@ function saveStats() {
 function statsLine() {
   const s = G.stats, n = s.w + s.l + s.d;
   const wr = n ? Math.round(s.w * 100 / n) + '%' : '—';
-  return '战绩 ' + s.w + '胜 ' + s.l + '负 ' + s.d + '和 · 胜率 ' + wr + ' · 积分 ' + s.score;
+  return '战绩 ' + s.w + '胜 ' + s.l + '负 ' + s.d + '和 · 胜率 ' + wr + ' · 积分 ' + s.score + ' · 共 ' + n + ' 局';
+}
+/* 32 轮：双方战绩浮层（点 AI/玩家头像弹出）。AI 战绩 = 玩家战绩镜像，AI 积分单独累计。 */
+function sideStatLine(name, w, l, d, score) {
+  const n = w + l + d;
+  const wr = n ? Math.round(w * 100 / n) + '%' : '—';
+  return name + '：' + w + '胜 ' + l + '负 ' + d + '和 · 胜率 ' + wr + ' · 积分 ' + score;
+}
+function showStatsOverlay() {
+  const s = G.stats;
+  $('statsBody').innerHTML =
+    '<div>双方累计对局 <b>' + (s.w + s.l + s.d) + '</b> 局</div>' +
+    '<div>' + sideStatLine('玩家（红方）', s.w, s.l, s.d, s.score) + '</div>' +
+    '<div>' + sideStatLine('AI（蓝方）', s.l, s.w, s.d, s.as || 0) + '</div>';
+  $('statsOverlay').classList.add('show');
 }
 /* 终局登记：战绩 +1（只算一次）+ 本局入历史。存档恢复的已终局对局在 restoreGame 里
  * 预先 statsCounted=true，不会二次计数。 */
@@ -1462,6 +1500,8 @@ function registerResult(st) {
   G.statsCounted = true;
   G.stats[res]++;
   G.stats.score += res === 'w' ? (10 + G.level * 5) : (res === 'd' ? 4 : 0);
+  G.stats.as = (G.stats.as || 0)
+    + (res === 'l' ? (10 + G.level * 5) : (res === 'd' ? 4 : 0));   // 32 轮：AI 积分同步累计
   saveStats();
   saveHist(buildHistRecord(res));
 }
@@ -2040,6 +2080,10 @@ $('btnRExit').addEventListener('click', exitReplay);
 /* 30 轮：历史棋局 + 复盘逐步列表（事件委托点击跳步） */
 $('btnHist').addEventListener('click', openHist);
 $('btnHistClose').addEventListener('click', () => { $('histOverlay').classList.remove('show'); });
+/* 32 轮：点 AI/玩家头像 → 双方战绩浮层（胜率/积分/总局数） */
+document.querySelector('.avatar.enemy').addEventListener('click', showStatsOverlay);
+document.querySelector('.avatar.me').addEventListener('click', showStatsOverlay);
+$('btnStatsClose').addEventListener('click', () => { $('statsOverlay').classList.remove('show'); });
 $('btnHistClear').addEventListener('click', () => {
   if (!persistDisabled()) { try { localStorage.removeItem(HIST_KEY); } catch (e) {} }
   openHist();   // 清空后重渲染列表
@@ -2566,6 +2610,11 @@ function runUiSelfTest() {
     const rb = reasonBlock({ desc: '翻(3,10)', label: '大子旁慎翻', detail: '示例', plan }, 'R', true);
     T('提示区只给一句规划计算依据，不单列概率表且不泄露暗格身份',
       /规划计算：/.test(rb) && /67%/.test(rb) && !/暗子推算：/.test(rb) && !/3,10/.test(plan.why));
+    /* 32 轮：建议给出具体推算过程（候选逐个列分差） */
+    const rb32 = reasonBlock({ desc: '旅长(1,7)>2,8', label: '抢营升级', detail: '示例', margin: 42,
+      alts: [{ desc: 'Y', label: '占营', gap: 42 }, { desc: 'Z', label: '机动', gap: 77 }] }, 'R', true);
+    T('建议给出推算过程（候选对比逐个列分差）',
+      /推算过程 · 候选对比/.test(rb32) && /−42 分/.test(rb32) && /−77 分/.test(rb32));
   }
 
   // 22) 存量条三态清晰度（仿参考图：白格未翻 / 实色已翻 / 灰底×阵亡）
@@ -2680,8 +2729,18 @@ function runUiSelfTest() {
     registerResult({ draw: true });
     T('战绩登记防重入（finish 重入/存档恢复不重复计数）',
       G.stats.d === st0.d + 1 && G.stats.score === st0.score + 4);
-    T('战绩行格式（x胜 y负 z和 · 胜率 · 积分）',
-      /^\d+胜 \d+负 \d+和 · 胜率 (\d+%|—) · 积分 \d+$/.test(statsLine().replace(/^战绩 /, '')));
+    T('战绩行格式（x胜 y负 z和 · 胜率 · 积分 · 共 N 局）',
+      /^\d+胜 \d+负 \d+和 · 胜率 (\d+%|—) · 积分 \d+ · 共 \d+ 局$/.test(statsLine().replace(/^战绩 /, '')));
+    T('AI 积分同步累计（和棋 +4）', (G.stats.as || 0) === st0.as + 4);
+    /* 32 轮：双方战绩浮层（点头像弹出） */
+    showStatsOverlay();
+    T('战绩浮层：总局数 + 双方胜率积分齐备', $('statsOverlay').classList.contains('show')
+      && /双方累计对局 \d+ 局/.test($('statsBody').textContent)
+      && /玩家（红方）：\d+胜 \d+负 \d+和 · 胜率/.test($('statsBody').textContent)
+      && /AI（蓝方）：\d+胜 \d+负 \d+和 · 胜率/.test($('statsBody').textContent));
+    $('btnStatsClose').click();
+    T('战绩浮层可关闭', !$('statsOverlay').classList.contains('show'));
+    T('标题常驻总局数（第 N 步 · 共 N 局）', /共 \d+ 局/.test($('stepText').textContent));
     G.noAI = true;
     /* ② 历史记录构建 + 种子重演往返 */
     newGame(813, true);
