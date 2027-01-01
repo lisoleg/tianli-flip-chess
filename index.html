@@ -465,7 +465,9 @@ color:var(--dim);margin-bottom:16px}
   padding:7px 8px;border-radius:10px;background:rgba(16,20,30,.94);
   border:1px solid rgba(120,160,220,.5);box-shadow:0 8px 26px rgba(0,0,0,.7)}
 .replaybar.show{display:block}
-.replayinfo{font-size:11px;color:#dbe6fb;margin-bottom:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn:disabled{opacity:.38;pointer-events:none}
+.replayinfo{font-size:11px;color:#dbe6fb;margin-bottom:5px;line-height:1.4;
+  max-height:3.3em;overflow-y:auto;overflow-x:hidden;word-break:break-word}
 .replayctrls{display:flex;gap:4px;justify-content:center}
 .replayctrls .btn{padding:4px 7px;font-size:10.5px;line-height:1.15}
 .compact .replayctrls .btn{padding:3px 5px;font-size:10px}
@@ -1216,8 +1218,7 @@ function doAction(a, reason) {
     if (!legal.length) { st.winner = playFirst === 'R' ? 'B' : 'R'; st.winReason = 'nomove'; }
   }
   if (enteredPlay && !st.winner && !st.draw) {
-    toast('对局正式开始！你执' + SIDE_CN[G.human] + ' · ' +
-      (playFirst === G.human ? '你先走' : '对手先走'), false);
+    toast('对局正式开始！你执' + SIDE_CN[G.human]);   // 27 轮：颜色提示不再叠先手说明（先手在开局提示里）
   }
   render();
   if (st.winner || st.draw) { recordSnap(a, side, atkP, tgtP, reason); finish(); return true; }
@@ -1398,6 +1399,7 @@ function enterReplay() {
   G.adviceToken++; G.adviceFor = -1;                // 作废在途建议计算；退出复盘后重新算出子建议
   G.replay.base = cloneState(G.st);
   G.replay.active = true;
+  const bn27 = $('btnNew'); bn27.disabled = true; bn27.classList.add('dimmed');   // 复盘下重开不可用
   $('overlay').classList.remove('show');
   $('startOverlay').classList.remove('show');
   $('helpOverlay').classList.remove('show');
@@ -1411,6 +1413,7 @@ function exitReplay() {
   if (!G.replay.active) return;
   G.replay.active = false;
   G.st = G.replay.base;
+  const bn27 = $('btnNew'); bn27.disabled = false; bn27.classList.remove('dimmed');
   $('replayBar').classList.remove('show');
   G.adviceFor = -1; G.advice = null; G.adviceToken++;   // 退出复盘 → 重新计算/显示出子建议
   render();
@@ -1440,6 +1443,7 @@ function endReasonText(st) {
   if (st.winReason === 'flag') return '清雷后扛旗成功';
   if (st.winReason === 'strength') return '双方均已无工兵/炸弹 · 按子力总和判胜';
   if (st.winReason === 'nomove') return '对方无子可动';
+  if (st.winReason === 'annihilated') return '一方可动子已被吃光 · 全军覆没';
   return '';
 }
 
@@ -1645,8 +1649,7 @@ function newGame(seed, skipAI, randomFirst) {
   updateHudSides();
   buildBoard(); render();
   layout();   // 存量条填充后高度会变，再按实测重算一次棋盘尺寸
-  toast((G.firstSide === 'R' ? '开局：你先翻棋' : '开局：AI 先翻棋') +
-    ' · 同一方连续翻出两枚同色即执该色，随后提示「对局正式开始」');
+  toast(G.firstSide === 'R' ? '开局：你先翻棋' : '开局：AI 先翻棋');   // 27 轮：先手提示不再叠定色规则说明
   if (!skipAI) maybeAI();
 }
 
@@ -1659,7 +1662,10 @@ $('btnSound').addEventListener('click', () => {
   toast(G.mute ? '音效已关闭' : '音效已开启');
   saveGame();
 });
-$('btnNew').addEventListener('click', () => newGame());
+$('btnNew').addEventListener('click', () => {
+  if (G.replay.active) { toast('先退出复盘，再重开一局'); return; }   // 27 轮：复盘下重开不可用
+  newGame();
+});
 $('btnAgain').addEventListener('click', () => newGame());
 $('btnLevel').addEventListener('click', () => {
   G.level = (G.level + 1) % LEVELS.length;
@@ -2206,6 +2212,9 @@ function runUiSelfTest() {
     T('和棋原因文案：重复走子/追杀/同意', /重复/.test(endReasonText({ draw: true, drawReason: 'repeat' }))
       && /追杀/.test(endReasonText({ draw: true, drawReason: 'chase' }))
       && /同意/.test(endReasonText({ draw: true, drawReason: 'agree' })));
+    T('胜负原因文案：覆灭/无棋可走/扛旗', /覆没/.test(endReasonText({ draw: false, winReason: 'annihilated' }))
+      && /无子可动/.test(endReasonText({ draw: false, winReason: 'nomove' }))
+      && /扛旗/.test(endReasonText({ draw: false, winReason: 'flag' })));
     // 定色进入对局 → 均势局面下玩家提和，AI 应接受（同意和棋）
     setupFlipToPlay('R');
     G.st.currentSide = G.human;
@@ -2360,6 +2369,31 @@ function runUiSelfTest() {
       && cs26.color === 'rgb(255, 255, 255)' && parseFloat(cs26.borderTopWidth) >= 1.5,
       cs26.fontSize + ' / ' + cs26.fontWeight + ' / ' + cs26.color + ' / border ' + cs26.borderTopWidth);
     T('提示停留 ≥4000ms（实得 ' + TOAST_MS + 'ms）', TOAST_MS >= 4000);
+  }
+
+  // 27) 01-01 用户反馈：复盘下重开禁用；复盘条长文可滚动；提示文案职责拆分
+  {
+    const csRp = getComputedStyle($('replayInfo'));
+    T('复盘条长文换行且超高可滚动（不再截断省略）',
+      csRp.overflowY === 'auto' && csRp.whiteSpace === 'normal',
+      'overflowY=' + csRp.overflowY + ' whiteSpace=' + csRp.whiteSpace);
+    G.noAI = true; G.watch = false;
+    newGame(811, true);
+    T('先手提示不叠定色说明（无「随后」）',
+      /开局：(你|AI)先翻棋/.test(toastEl.textContent.trim()) && !/随后/.test(toastEl.textContent));
+    setupFlipToPlay('R');
+    T('定色完成提示只报颜色（无「先走」）',
+      /对局正式开始！你执(红|蓝)$/.test(toastEl.textContent));
+    for (let i = 0; i < 2 && !G.st.winner && !G.st.draw; i++) {
+      const acts27 = legalActions(G.st, G.st.currentSide);
+      const mv27 = acts27.find(a => a.kind === 'move') || acts27[0];
+      if (mv27) doAction(mv27);
+    }
+    const seedBefore = G.seed;
+    enterReplay();
+    T('复盘模式下重开按钮禁用', $('btnNew').disabled === true);
+    exitReplay();
+    T('退出复盘后重开按钮恢复可用', $('btnNew').disabled === false && G.seed === seedBefore);
   }
 
   // 输出到覆盖层

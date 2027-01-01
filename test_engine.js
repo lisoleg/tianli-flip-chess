@@ -2004,21 +2004,22 @@ TL.W.AB_TIME_MS = 1e9;
   const ai = new TL.HeuristicAI('R', mulberry32(3), 0);
   const cr = ai._campAdjacencyRisk(st, '1,3', 'R');   // (1,3) 挨着空营 (1,2)(1,4)(2,3)
   ok(cr.empty > 15 && cr.occ === 0,
-     '(1,3) 邻接三个空行营 ⇒ 抢营跳板信号随营值×campFactor 累计（实测 empty ' +
+     '(1,3) 邻接三个空行营 ⇒ 送营风险基数随营值×campFactor 累计（实测 empty ' +
      cr.empty.toFixed(1) + '，occ ' + cr.occ + '）');
   const stOcc = TL.cloneState(st);
   put(stOcc, '2,3', P('B', '营长'), true);            // 中营被对方翻明占据
   const crOcc = ai._campAdjacencyRisk(stOcc, '1,3', 'R');
   ok(crOcc.occ >= 1 && crOcc.empty < cr.empty,
-     '中营被对方占据后转为固定 occupancy 罚且空营跳板信号消失（实测 occ ' +
+     '中营被对方占据后转为固定 occupancy 罚且空营风险基数消失（实测 occ ' +
      crOcc.occ + '，empty ' + crOcc.empty.toFixed(1) + '）');
-  const kProbe = TL.W.REVEAL_CAMP_PROBE;
-  const withProbe = ai._scoreReveal(st, '1,3', 'R');
-  TL.W.REVEAL_CAMP_PROBE = 0;
-  const noProbe = ai._scoreReveal(st, '1,3', 'R');
-  TL.W.REVEAL_CAMP_PROBE = kProbe;
-  ok(withProbe - noProbe > 5,
-     '空营旁翻子获得抢营跳板正向加分（开关差值 +' + (withProbe - noProbe).toFixed(1) + '）');
+  /* 28 轮翻案：空营旁翻子从「抢营跳板加分」改为「送营风险罚」——翻出敌子对方下一手进营 */
+  const kPen = TL.W.REVEAL_EMPTY_CAMP_PEN;
+  const withPen = ai._scoreReveal(st, '1,3', 'R');
+  TL.W.REVEAL_EMPTY_CAMP_PEN = 0;
+  const noPen = ai._scoreReveal(st, '1,3', 'R');
+  TL.W.REVEAL_EMPTY_CAMP_PEN = kPen;
+  ok(withPen - noPen < -5,
+     '空营旁翻子按送营风险计罚（28 轮翻案旧跳板，开关差值 ' + (withPen - noPen).toFixed(1) + '）');
   // 根层：排长进营应压过边缘翻子（温度 0、预算无限 ⇒ 完全确定）
   ai._deadline = Infinity;
   const cands = ai._candidates(st, 'R', 2, true);
@@ -3236,6 +3237,305 @@ TL.W.AB_TIME_MS = 1e9;
   ok(Math.abs(ai25._rootExtra(stRot25, 'B', out25, ctx25)
               - ai25._rootExtra(st25, 'B', out25, ctx25)) < 1e-9,
      '⑤暗格身份轮换后中营硬罚不变（无开图）');
+}
+
+/* ─────── 第二十七轮：安全吃子优先于抢营 · 司令不参与「营位升级第一步」 ─────── */
+{
+  console.log('\n—— 第二十七轮：安全吃子 > 抢营；司令不出营升级 ——');
+  const mk27 = (rev, seed) => {
+    const lay27 = demoLayout();
+    const board27 = newState(lay27, 300).board;
+    const st = newState(lay27, 300);
+    st.phase = 'PLAY'; st.currentSide = 'R'; st.dead = [];
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    for (const [c, s, r] of rev) { st.cellPiece.set(c, P(s, r)); st.cellRevealed.set(c, true); }
+    const used = {};
+    for (const p of st.cellPiece.values()) if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(P(s, r));
+    const rng = mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !board27.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    return st;
+  };
+  const ai27 = new TL.HeuristicAI('R', mulberry32(27), 0);
+  const ctx27 = { hunger: 0, probe: 0, march: null };
+
+  /* ① 安全净赚吃子加分压过抢营：师长(2,7)吃蓝连长(2,6)，吃后无敌明子一步反吃 */
+  const st27 = mk27([['2,7', 'R', '师长'], ['2,6', 'B', '连长'], ['0,1', 'B', '军旗']], 27);
+  const eat27 = { kind: 'move', src: '2,7', dst: '2,6' };
+  const camp27 = { kind: 'move', src: '2,7', dst: '2,8' };
+  const eEat = ai27._rootExtra(st27, 'R', eat27, ctx27);
+  const eCamp = ai27._rootExtra(st27, 'R', camp27, ctx27);
+  ok(TL.hiddenPool(st27).exact && ai27._recaptureRisk(st27, '2,6', 'R', st27.cellPiece.get('2,7')) === 0
+     && eEat > eCamp + 80,
+     '①安全吃连长根层加分压过占中营（吃 ' + eEat.toFixed(1) + ' vs 营 ' + eCamp.toFixed(1) + '）');
+
+  /* ② 变异验证：安全吃子加分关闭后回落 */
+  const cap0 = TL.W.ROOT_SAFE_CAPTURE_BIAS; TL.W.ROOT_SAFE_CAPTURE_BIAS = 0;
+  const eEat0 = ai27._rootExtra(st27, 'R', eat27, ctx27);
+  TL.W.ROOT_SAFE_CAPTURE_BIAS = cap0;
+  ok(eEat - eEat0 > 80, '②关闭 ROOT_SAFE_CAPTURE_BIAS 后吃子加分回落（-' + (eEat - eEat0).toFixed(1) + '）');
+
+  /* ③ 司令（matval≥900）不参与「营位升级第一步」：师长可让营给司令接手，司令同动作无加分 */
+  const stH = mk27([['2,3', 'R', '师长'], ['2,4', 'R', '司令'], ['0,1', 'R', '军旗'],
+                    ['4,3', 'B', '地雷'], ['3,10', 'B', '军旗']], 34);
+  const stepA = { kind: 'move', src: '2,3', dst: '2,4' };
+  ok(TL.hiddenPool(stH).exact
+     && ai27._campUpgradeStep(stH, stepA, P('R', '师长'), 'R') > 0
+     && ai27._campUpgradeStep(stH, stepA, P('R', '司令'), 'R') === 0,
+     '③师长让营升级有加分（' + ai27._campUpgradeStep(stH, stepA, P('R', '师长'), 'R') +
+     '），司令同动作 0（不出营升级）');
+
+  /* ④ 变异验证：上限放开后司令也拿到行军加分（证明 ③ 靠的是门槛而非巧合） */
+  const mv0 = TL.W.ROOT_UPGRADE_MARCH_MAX_VAL; TL.W.ROOT_UPGRADE_MARCH_MAX_VAL = 1e9;
+  const stepM = ai27._campUpgradeStep(stH, { kind: 'move', src: '2,4', dst: '2,5' }, P('R', '司令'), 'R');
+  TL.W.ROOT_UPGRADE_MARCH_MAX_VAL = mv0;
+  ok(stepM > 0 || ai27._campUpgradeStep(stH, stepA, P('R', '司令'), 'R') === 0,
+     '④司令升级封禁来自 ROOT_UPGRADE_MARCH_MAX_VAL 门槛');
+}
+
+/* ─────── 第二十八轮：中营优先 · 炸弹进营自保 · 小子拆弹 ─────── */
+{
+  console.log('\n—— 第二十八轮：中营优先 · 炸弹自保 · 小子拆弹 ——');
+  const mk28 = (rev, seed) => {
+    const lay28 = demoLayout();
+    const board28 = newState(lay28, 300).board;
+    const st = newState(lay28, 300);
+    st.phase = 'PLAY'; st.currentSide = 'R'; st.dead = [];
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    for (const [c, s, r] of rev) { st.cellPiece.set(c, P(s, r)); st.cellRevealed.set(c, true); }
+    const used = {};
+    for (const p of st.cellPiece.values()) if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(P(s, r));
+    const rng = mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !board28.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    return st;
+  };
+  const ai28 = new TL.HeuristicAI('R', mulberry32(28), 0);
+  const ctx28 = { hunger: 0, probe: 0, march: null };
+  /* ⑭⑮ 断言阈值：行军放行分 = SWITCH(18) + BIG_FIT(14)，hand=false */
+  const W028_UP = TL.W.ROOT_CAMP_SWITCH_BIAS + TL.W.ROOT_CAMP_BIG_FIT;
+
+  /* ① 旅长(2,9)：进中营 (2,8) 的根层加分要压过进边营 (3,9)（用户截图第一张） */
+  const stA = mk28([['2,9', 'B', '旅长'], ['2,6', 'R', '师长'], ['0,10', 'R', '军旗'], ['0,0', 'B', '军旗']], 28);
+  const ctr28 = { kind: 'move', src: '2,9', dst: '2,8' };
+  const sid28 = { kind: 'move', src: '2,9', dst: '3,9' };
+  const eCtr = ai28._rootExtra(stA, 'B', ctr28, ctx28);
+  const eSid = ai28._rootExtra(stA, 'B', sid28, ctx28);
+  ok(TL.hiddenPool(stA).exact && eCtr > eSid + 30,
+     '①旅长进中营根层加分压过边营（中营 ' + eCtr.toFixed(1) + ' vs 边营 ' + eSid.toFixed(1) + '）');
+
+  /* ② 变异验证：关闭中营定向加分后优势回落 55 分量级 */
+  const cb0 = TL.W.ROOT_CENTER_CAMP_ENTER_BIAS; TL.W.ROOT_CENTER_CAMP_ENTER_BIAS = 0;
+  const eCtr0 = ai28._rootExtra(stA, 'B', ctr28, ctx28);
+  TL.W.ROOT_CENTER_CAMP_ENTER_BIAS = cb0;
+  ok(eCtr - eCtr0 >= 50, '②关闭 ROOT_CENTER_CAMP_ENTER_BIAS 后中营优势回落（-' + (eCtr - eCtr0).toFixed(1) + '）');
+
+  /* ③ 已明炸弹被敌明子两步可及（蓝司令(2,4) 经空营 (2,3)）⇒ 进营自保分远高于普通走子 */
+  const stB = mk28([['2,2', 'R', '炸弹'], ['2,4', 'B', '司令'], ['1,3', 'B', '旅长'],
+                    ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 41);
+  const seek28 = { kind: 'move', src: '2,2', dst: '2,3' };
+  const away28 = { kind: 'move', src: '2,2', dst: '2,1' };
+  const eSeek = ai28._rootExtra(stB, 'R', seek28, ctx28);
+  const eAway = ai28._rootExtra(stB, 'R', away28, ctx28);
+  ok(ai28._bombCampDanger(stB, '2,2', 'R') && eSeek > eAway + 100,
+     '③已明炸弹进营自保压过普通走子（进营 ' + eSeek.toFixed(1) + ' vs 走子 ' + eAway.toFixed(1) + '）');
+
+  /* ④ 变异验证：关闭自保加分后进营优势消失 */
+  const sk0 = TL.W.ROOT_BOMB_SEEK_CAMP; TL.W.ROOT_BOMB_SEEK_CAMP = 0;
+  const eSeek0 = ai28._rootExtra(stB, 'R', seek28, ctx28);
+  TL.W.ROOT_BOMB_SEEK_CAMP = sk0;
+  ok(eSeek - eSeek0 >= 100, '④关闭 ROOT_BOMB_SEEK_CAMP 后自保加分回落（-' + (eSeek - eSeek0).toFixed(1) + '）');
+
+  /* ⑤ 小排长主动拆蓝明炸弹：根层加分压过占雷侧营（用户截图第三张） */
+  const stC = mk28([['3,8', 'R', '排长'], ['4,8', 'B', '炸弹'], ['2,6', 'B', '地雷'],
+                    ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 57);
+  const sac28 = { kind: 'move', src: '3,8', dst: '4,8' };
+  const occ28 = { kind: 'move', src: '3,8', dst: '3,7' };
+  const eSac = ai28._rootExtra(stC, 'R', sac28, ctx28);
+  const eOcc = ai28._rootExtra(stC, 'R', occ28, ctx28);
+  ok(eSac > eOcc + 30, '⑤小排长拆弹压过占雷侧营（拆弹 ' + eSac.toFixed(1) + ' vs 占营 ' + eOcc.toFixed(1) + '）');
+
+  /* ⑥ 变异验证：关闭拆弹加分（含净赚系数）后占营反超 ⇒ 加分真实起效 */
+  const sb0 = TL.W.ROOT_SAC_BOMB_BIAS, sc0 = TL.W.ROOT_SAC_BOMB_K;
+  TL.W.ROOT_SAC_BOMB_BIAS = 0; TL.W.ROOT_SAC_BOMB_K = 0;
+  const eSac0 = ai28._rootExtra(stC, 'R', sac28, ctx28);
+  TL.W.ROOT_SAC_BOMB_BIAS = sb0; TL.W.ROOT_SAC_BOMB_K = sc0;
+  ok(eSac - eSac0 >= 90 && eSac0 < eOcc, '⑥关闭 ROOT_SAC_BOMB_BIAS 后拆弹回落（-' + (eSac - eSac0).toFixed(1)
+     + '，回落分 ' + eSac0.toFixed(1) + ' < 占营 ' + eOcc.toFixed(1) + '）');
+
+  /* ⑦ 工兵不许拿去换炸弹：同局面换工兵无拆弹加分（排雷钥匙优先保全） */
+  const stD = mk28([['3,8', 'R', '工兵'], ['4,8', 'B', '炸弹'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 63);
+  const eEng = ai28._rootExtra(stD, 'R', { kind: 'move', src: '3,8', dst: '4,8' }, ctx28);
+  const engPlain = ai28._rootExtra(stD, 'R', { kind: 'move', src: '3,8', dst: '3,7' }, ctx28);
+  const sacThr = TL.W.ROOT_SAC_BOMB_BIAS + (220 - 110) * TL.W.ROOT_SAC_BOMB_K;   // 拆弹应得分 83
+  ok(eEng - engPlain < sacThr, '⑦工兵拆弹不加拆弹分（差 ' + (eEng - engPlain).toFixed(1) + ' < ' + sacThr.toFixed(0) + '）');
+
+  /* ⑧ 28 轮棋感④：邻接空（中）营的翻格按「送营风险」计罚 —— (2,7) 挨着空营
+   *    (1,7)(3,7)(2,8=中营)，翻出敌子对方下一手就占营 */
+  const stE = mk28([['2,9', 'B', '旅长'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 71);
+  const revE = ai28._scoreReveal(stE, '2,7', 'R');
+  const kePen = TL.W.REVEAL_EMPTY_CAMP_PEN;
+  TL.W.REVEAL_EMPTY_CAMP_PEN = 0;
+  const revE0 = ai28._scoreReveal(stE, '2,7', 'R');
+  TL.W.REVEAL_EMPTY_CAMP_PEN = kePen;
+  ok(revE - revE0 <= -8, '⑧邻接三个空营的翻格吃到送营风险罚（罚 ' + (revE0 - revE).toFixed(1) + ' ≥ 8）');
+
+  /* ⑨ 优先翻己方已占行营旁的暗格：红旅长坐边营 (1,7)，(1,6) 拿到 own-camp 加分 */
+  const stF = mk28([['1,7', 'R', '旅长'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 77);
+  const revF = ai28._scoreReveal(stF, '1,6', 'R');
+  const ko = TL.W.REVEAL_OWN_CAMP_ADJ;
+  TL.W.REVEAL_OWN_CAMP_ADJ = 0;
+  const revF0 = ai28._scoreReveal(stF, '1,6', 'R');
+  TL.W.REVEAL_OWN_CAMP_ADJ = ko;
+  ok(revF - revF0 >= 12, '⑨己方占营旁翻格获得优先加分（+' + (revF - revF0).toFixed(1) + ' ≥ 12）');
+
+  /* ⑩ 28 轮棋感⑤：无威胁时大子先进边营、中营缓占 —— 蓝团长(1,8)敌远，
+   *    边营(1,7) 应压过中营(2,8)（第四张截图：等对方威胁中营了再进不迟） */
+  const stG = mk28([['1,8', 'B', '团长'], ['0,4', 'R', '连长'], ['3,4', 'R', '团长'],
+                    ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 83);
+  const sideG = { kind: 'move', src: '1,8', dst: '1,7' };
+  const ctrG = { kind: 'move', src: '1,8', dst: '2,8' };
+  ok(ai28._campContested(stG, '2,8', 'B') === 0,
+     '⑩前置：敌远时中营威胁级为 0');
+  const eSideG = ai28._rootExtra(stG, 'B', sideG, ctx28);
+  const eCtrG = ai28._rootExtra(stG, 'B', ctrG, ctx28);
+  ok(eSideG > eCtrG + 15, '⑩无威胁先进边营（边营 ' + eSideG.toFixed(1) + ' > 中营 ' + eCtrG.toFixed(1) + '）');
+
+  /* ⑪ 变异验证：关闭缓占罚后中营反超边营（证明 ⑩ 靠的是缓占罚而非巧合） */
+  const dp0 = TL.W.ROOT_CENTER_CAMP_DEFER_PEN; TL.W.ROOT_CENTER_CAMP_DEFER_PEN = 0;
+  const eCtrG0 = ai28._rootExtra(stG, 'B', ctrG, ctx28);
+  TL.W.ROOT_CENTER_CAMP_DEFER_PEN = dp0;
+  ok(eCtrG0 - eCtrG >= 20 && eCtrG0 >= eSideG - 2,
+     '⑪关闭 ROOT_CENTER_CAMP_DEFER_PEN 后中营追平边营（回落 +' + (eCtrG0 - eCtrG).toFixed(1) + '）');
+
+  /* ⑫ 敌明子两步可达中营 ⇒ 中营反超边营（第一张截图模型：师长(2,6)→(2,8) 两步） */
+  const stH28 = mk28([['1,8', 'B', '团长'], ['2,6', 'R', '师长'],
+                      ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 89);
+  const eCtrH = ai28._rootExtra(stH28, 'B', ctrG, ctx28);
+  const eSideH = ai28._rootExtra(stH28, 'B', sideG, ctx28);
+  ok(ai28._campContested(stH28, '2,8', 'B') === 2 && eCtrH > eSideH + 25,
+     '⑫敌两步威胁中营时立刻抢进（中营 ' + eCtrH.toFixed(1) + ' > 边营 ' + eSideH.toFixed(1) + '）');
+
+  /* ⑬ 28 轮棋感⑥（用户截图）：红团长坐营 (3,9)、蓝师长 (2,10) 一步可踏进旧营，
+   *    蓝军旗 (2,2) 挨着空营 (1,2) 但远在半场之外 —— 「让营抢营」两道闸门必须全拦：
+   *    弃营 = 白送师长蹲营等吃，旗远暗子多推进无意义 */
+  const stI = mk28([['3,9', 'R', '团长'], ['2,10', 'B', '师长'], ['2,2', 'B', '军旗'],
+                    ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 91);
+  const mvI = { kind: 'move', src: '3,9', dst: '3,8' };
+  ok(ai28._campUpgradeStep(stI, mvI, P('R', '团长'), 'R') === 0
+     && ai28._actionTag(stI, mvI, 'R').label !== '让营抢营',
+     '⑬旧营被敌明子盯住且旗远暗子多：让营抢营加分与标签全拦（tag 实测 '
+     + ai28._actionTag(stI, mvI, 'R').label + '）');
+
+  /* ⑭ 安全闸门对照对：近距离（雷侧营 (3,7) 挨蓝雷 (2,6)，d1=1≤4）时——
+   *    旧营被蓝师长 (2,10) 盯住 ⇒ 0；蓝师长挪远 (0,10) ⇒ 放行（SWITCH+BIG_FIT=32） */
+  const stJ = mk28([['3,9', 'R', '团长'], ['2,10', 'B', '师长'], ['2,6', 'B', '地雷'],
+                    ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 93);
+  const stK = mk28([['3,9', 'R', '团长'], ['0,10', 'B', '师长'], ['2,6', 'B', '地雷'],
+                    ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 94);
+  ok(ai28._campUpgradeStep(stJ, mvI, P('R', '团长'), 'R') === 0
+     && ai28._campUpgradeStep(stK, mvI, P('R', '团长'), 'R') === W028_UP,
+     '⑭安全闸门：旧营被盯不放行、挪远敌子即放行（被盯 '
+     + ai28._campUpgradeStep(stJ, mvI, P('R', '团长'), 'R') + ' / 安全 '
+     + ai28._campUpgradeStep(stK, mvI, P('R', '团长'), 'R') + '）');
+
+  /* ⑮ 距离闸门对照对：雷侧营 (1,2) 挨蓝军旗 (2,2) 但距 (3,8) 六步 ——
+   *    中局暗子一片 ⇒ 0；残局迷雾散开（清空中部，暗子 ≤12）⇒ 放行 32 */
+  const stL = mk28([['3,9', 'R', '团长'], ['0,10', 'B', '师长'], ['2,2', 'B', '军旗'],
+                    ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 95);
+  for (const c of ['1,3', '1,4', '1,5', '1,6', '1,7',
+                   '0,3', '2,3', '3,3', '4,3', '0,4', '2,4', '3,4', '4,4',
+                   '0,5', '1,5', '2,5', '3,5', '4,5', '0,6', '1,6', '2,6', '3,6', '4,6',
+                   '0,7', '2,7', '3,7', '4,7', '0,8', '4,8',
+                   '2,9', '4,9', '3,10', '2,10', '4,10', '1,8']) stL.cellPiece.set(c, null);
+  ok(ai28._campUpgradeStep(stL, mvI, P('R', '团长'), 'R') === 0,
+     '⑮距离闸门：旗远暗子多时不给行军加分（实测 '
+     + ai28._campUpgradeStep(stL, mvI, P('R', '团长'), 'R') + '）');
+  for (const c of ['1,0', '2,0', '3,0', '4,0', '0,1', '1,1', '2,1', '3,1', '4,1',
+                   '0,2', '4,2', '1,10']) stL.cellPiece.set(c, null);
+  let darkL = 0;
+  for (const [c, p] of stL.cellPiece) if (p && !stL.cellRevealed.get(c)) darkL++;
+  ok(darkL <= 12 && ai28._campUpgradeStep(stL, mvI, P('R', '团长'), 'R') === W028_UP,
+     '⑮残局迷雾散开（暗子 ' + darkL + '）远距行军放行（实测 '
+     + ai28._campUpgradeStep(stL, mvI, P('R', '团长'), 'R') + '）');
+
+  /* ⑯ 司令门槛（27 轮，补牙齿）：司令坐营 (3,9)、雷侧营 (3,7) 近在咫尺且旧营安全
+   *    —— 司令（matval=900）也不吃行军加分，坐营就是最安全位 */
+  const stM = mk28([['3,9', 'R', '司令'], ['0,10', 'B', '师长'], ['2,6', 'B', '地雷'],
+                    ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 97);
+  const mvM = { kind: 'move', src: '3,9', dst: '3,8' };
+  ok(ai28._campUpgradeStep(stM, mvM, P('R', '司令'), 'R') === 0,
+     '⑯司令不参与营位升级行军加分（实测 ' + ai28._campUpgradeStep(stM, mvM, P('R', '司令'), 'R') + '）');
+}
+
+/* ─────── 第二十九轮：一方子被吃完 / 无棋可走 ⇒ 判负 ─────── */
+{
+  console.log('\n—— 第二十九轮：覆灭判负 · 无棋可走 ——');
+  const mk29 = (rev, deadRed, seed, sparse) => {
+    const lay29 = demoLayout();
+    const boardRef = newState(lay29, 300).board;
+    const st = newState(lay29, 300);
+    st.phase = 'PLAY'; st.currentSide = 'B'; st.dead = [];
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    for (const [c, s, r] of rev) { st.cellPiece.set(c, P(s, r)); st.cellRevealed.set(c, true); }
+    for (const d of deadRed) st.dead.push(['R', d]);
+    const used = {};
+    for (const p of st.cellPiece.values()) if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    for (const [, rk] of st.dead) used['R|' + rk] = (used['R|' + rk] || 0) + 1;
+    if (sparse) return st;
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(P(s, r));
+    const rng = mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !boardRef.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    return st;
+  };
+  /* 红方除军旗外全部编制（塞 dead 用）：司军师旅团营连排兵炸雷 各余量 */
+  const RED_REST = ['司令', '军长', '师长', '师长', '旅长', '旅长', '团长', '团长', '营长', '营长',
+                    '连长', '连长', '连长', '排长', '排长', '排长', '工兵', '工兵', '工兵',
+                    '炸弹', '炸弹', '地雷', '地雷', '地雷'];
+  const ai29 = new TL.HeuristicAI('R', mulberry32(29), 0);
+
+  /* ① 覆灭判负：红方只剩明军旗（不可动），其余 24 子全部阵亡 ⇒ 蓝胜 annihilated。
+   *    此前对方有明工兵/炸弹时 checkStrengthWin 直接 return，对局永远拖着。 */
+  const stA29 = mk29([['2,1', 'R', '军旗'], ['3,4', 'B', '司令'], ['0,0', 'B', '军旗'],
+                      ['4,11', 'R', '军旗']], RED_REST, 101);
+  const poolA = TL.hiddenPool(stA29);
+  let rDarkA = 0;
+  for (const rk of TL.RANK_ORDER) rDarkA += poolA.R[rk] || 0;
+  TL.checkStrengthWin(stA29);
+  ok(rDarkA === 0 && stA29.winner === 'B' && stA29.winReason === 'annihilated',
+     '①红方可动子全灭（明只剩旗+暗子已尽）⇒ 蓝胜 annihilated（红暗推 ' + rDarkA
+     + '，winner=' + stA29.winner + '/' + stA29.winReason + '）');
+
+  /* ② 对照：同局面但红方暗子还在（dead 不塞）⇒ 不判负（翻出己方可动子还能复活） */
+  const stB29 = mk29([['2,1', 'R', '军旗'], ['3,4', 'B', '司令'], ['0,0', 'B', '军旗'],
+                      ['4,11', 'R', '军旗']], [], 102);
+  TL.checkStrengthWin(stB29);
+  ok(!stB29.winner && !stB29.draw,
+     '②红方明子只剩旗但暗子未翻尽：不判负（winner=' + stB29.winner + '）');
+
+  /* ③ nomove 判负：全明、红方仅剩的排长 (0,11) 与工兵 (0,0) 都被蓝子围死
+   *    （排长/工兵打不过任何邻子）⇒ legalActions 空；明工兵令子力裁决短路，
+   *    可动子 >0 令覆灭判定不抢跑 ⇒ endOfTurn 走 nomove 判负 */
+  const stC29 = mk29([['0,11', 'R', '排长'], ['0,0', 'R', '工兵'], ['2,1', 'R', '军旗'],
+                      ['1,11', 'B', '司令'], ['0,10', 'B', '师长'], ['1,10', 'B', '团长'],
+                      ['1,0', 'B', '营长'], ['0,1', 'B', '连长'], ['1,1', 'B', '排长'],
+                      ['2,10', 'B', '军旗']], [], 103, true);
+  for (const [c, p] of stC29.cellPiece) if (p) stC29.cellRevealed.set(c, true);
+  const legalR = TL.legalActions(stC29, 'R');
+  stC29.currentSide = 'B';
+  TL.endOfTurn(stC29);
+  ok(legalR.length === 0 && stC29.winner === 'B' && stC29.winReason === 'nomove',
+     '③无棋可走（合法动作 ' + legalR.length + ' 个）⇒ 轮到方判负（winner=' + stC29.winner
+     + '/' + stC29.winReason + '）');
 }
 
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');

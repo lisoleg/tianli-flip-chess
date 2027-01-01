@@ -465,7 +465,9 @@ color:var(--dim);margin-bottom:16px}
   padding:7px 8px;border-radius:10px;background:rgba(16,20,30,.94);
   border:1px solid rgba(120,160,220,.5);box-shadow:0 8px 26px rgba(0,0,0,.7)}
 .replaybar.show{display:block}
-.replayinfo{font-size:11px;color:#dbe6fb;margin-bottom:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn:disabled{opacity:.38;pointer-events:none}
+.replayinfo{font-size:11px;color:#dbe6fb;margin-bottom:5px;line-height:1.4;
+  max-height:3.3em;overflow-y:auto;overflow-x:hidden;word-break:break-word}
 .replayctrls{display:flex;gap:4px;justify-content:center}
 .replayctrls .btn{padding:4px 7px;font-size:10.5px;line-height:1.15}
 .compact .replayctrls .btn{padding:3px 5px;font-size:10px}
@@ -1278,6 +1280,26 @@ function onMineCleared(st, side) {
  *       在真实对局中恒等于实际暗子 multiset ⇒ 裁决精确且零开图。 */
 function checkStrengthWin(st) {
   if (st.winner || st.draw) return;
+  /* ═══ 29 轮：一方可动子全灭 ⇒ 立即判负（winReason='annihilated'）═══
+   *   判据纯公开信息：明子中可动子计数 + hiddenPool 推得该方剩余暗子数
+   *   （编制 − 已明存活 − 阵亡，绝不读暗格真身）。
+   *   此前只要对方还有明工兵/炸弹（rClear/bClear），下方 653 行直接 return，
+   *   「子被吃完」的对局会被翻子动作拖着永不裁决；用户明确：
+   *   一方子被吃完、或轮到走无棋可走（nomove，endOfTurn 已有），都是输。
+   *   暗子未翻尽时不判负——翻出己方可动子还能复活，信息不完整不下结论。 */
+  let rAlive = 0, bAlive = 0;
+  for (const [c, p] of st.cellPiece) {
+    if (p && st.cellRevealed.get(c) && isMovable(p)) {
+      if (p.side === 'R') rAlive++; else bAlive++;
+    }
+  }
+  if (rAlive === 0 || bAlive === 0) {
+    const pool = hiddenPool(st);
+    let rDark = 0, bDark = 0;
+    for (const rk of RANK_ORDER) { rDark += pool.R[rk] || 0; bDark += pool.B[rk] || 0; }
+    if (rAlive === 0 && rDark === 0) { st.winner = 'B'; st.winReason = 'annihilated'; return; }
+    if (bAlive === 0 && bDark === 0) { st.winner = 'R'; st.winReason = 'annihilated'; return; }
+  }
   if (st.blueMinesCleared >= 3 || st.redMinesCleared >= 3) return;   // 旗门已开 → 可扛旗决胜
   let rSum = 0, bSum = 0, rClear = false, bClear = false, dark = 0, revClear = 0;
   for (const [c, p] of st.cellPiece) {
@@ -1885,6 +1907,32 @@ const W = {
    *     另加安全净赚吃子）才放行离中营；其余一律硬罚并禁止抢营加分。 */
   ROOT_CENTER_CAMP_HOLD_PEN: 175, // 根层：非合算离中营硬罚（压过全部抢营升级加分）
   CENTER_CAMP_LEAVE_PEN: 155,     // 动作分：同上（_scorePlainMove 尺度）
+  ROOT_SAFE_CAPTURE_BIAS: 160,    // 27 轮：安全净赚吃子（吃后无敌明子一步反吃）加分上限，压过抢营 bias
+  ROOT_UPGRADE_MARCH_MAX_VAL: 900,// 27 轮：司令(900)不参与「营位升级第一步」行军加分
+  /* ── 28 轮用户棋感三连 ─────────────────────────────────────────────
+   *   ①「蓝方更重要的抢中营，也就是旅长进入中营」—— 中营控制力最强，
+   *     进空营时中营要比边营多一份定向加分，别让雷/旗侧营把中营压下去。
+   *   ②「红方炸弹不抢营不赶快保护自己不合理」—— 已明炸弹在营外，敌明子
+   *     1~2 步可及（对方拿小子换炸弹稳赚）⇒ 邻近空营立刻抢进去自保
+   *     （行营内不可被吃；炸弹还是唯一猎司令武器，必须保住）。
+   *   ③「红方当然是小排长去主动碰蓝方炸弹合算」—— 小子主动拆明炸弹：
+   *     净赚子力 220−80=140，还拔掉对方猎司令武器（canHit 对炸弹恒真，
+   *     combat='X' 双亡）。工兵除外：排雷钥匙比炸弹值钱，不许拿去换。 */
+  /* 28 轮补充（用户最优策略表述）：中营的「进场时机」——
+   *   「开局阶段，团长这边的上方行营一个都没被占据，团长可以安全的先进边营，
+   *     然后去翻它边上进不了营的棋……等对方有进入中营的威胁后，
+   *     翻出来的团长再进中营不迟」。
+   *   ⇒ 中营加分按威胁分级：敌明子一步可达 = 立刻抢进（全额）；两步可达 =
+   *     次级威胁（半额，第 1 张截图师长(2,6)→(2,8) 两步属此类）；无威胁 =
+   *     缓占罚 —— 大子先进边营当翻子据点，别浪费步数占没人在抢的中营。 */
+  ROOT_CENTER_CAMP_ENTER_BIAS: 6,    // 进空中营基础定向分（×cf）
+  ROOT_CENTER_CAMP_URGENT_BIAS: 70,  // 敌明子一步可达中营：立刻抢进
+  ROOT_CENTER_CAMP_URGENT2_BIAS: 48, // 敌明子两步可达：次级威胁（半额）
+  ROOT_CENTER_CAMP_DEFER_PEN: 25,    // 无威胁进中营：缓占罚（×cf，残局 campFactor 自动衰减）
+  ROOT_BOMB_SEEK_CAMP: 110,        // 根层：已明炸弹在营外且敌明子 1~2 步可及 ⇒ 进邻近空营自保
+  BOMB_SEEK_CAMP_ACT: 60,          // 动作分：同项半强度（_scorePlainMove 口径）
+  ROOT_SAC_BOMB_BIAS: 50,          // 根层：小子主动碰明炸弹（拆弹）基础加分
+  ROOT_SAC_BOMB_K: 0.3,            // 根层：拆弹净赚子力 ×0.3（排长拆弹 +42）
   ROOT_CAMP_ESCAPE_BIAS: 22,// 根层：原地会被敌明子吃 → 进营避险
   /* ── 21 轮：未入营大子旁的翻子风险 / 敌炸弹清零后司令主动出击 ─────────────
    *   用户反馈：「对方炸弹未全部翻出时，去翻没入营的司令/军长边上的棋要小心，可能
@@ -1925,15 +1973,22 @@ const W = {
   /* 12-30 用户棋感（第 2 次修正，推翻上午口径）：开局要尽快抢营 ——
    *   邻近空营的暗格是「抢营跳板」：翻出己方棋下一手就能进营，给正向鼓励；
    *   已被对方翻明占据的行营旁翻子才两头不讨好（进不了营还挨着敌营），保留固定罚。 */
-  REVEAL_CAMP_PROBE: 0.25,      // 翻格：邻近空营的抢营跳板加分（×Σ营值×campFactor）
-                                //   ⚠ 标定 0.45 会压过「已亮子一步进营」（团长进营合成局面实测差 5.5）
+  /* 28 轮用户棋感④（翻案 12-30 的「抢营跳板」）：
+   *   「翻子 1,3 有风险，如果是对方的棋，人家就占了中营了」—— 翻完就轮到对手，
+   *   邻接空营翻出敌子 = 对方下一手直接进营（尤其中营）。旧「抢营跳板」加分
+   *   其实是「送营赌博」：抢营靠走子（进营 bias 已齐），不靠赌翻子 ⇒ 加分废弃，
+   *   改按「翻出敌子概率 × Σ营值」计罚。优先翻己方已占行营旁的暗格 ——
+   *   翻出敌子没营可逃、还挨着我方营子（下一手就能出击），翻出己子就近团聚。 */
+  REVEAL_EMPTY_CAMP_PEN: 0.5,       // 翻格：邻接空营的送营风险罚（×Σ营值×P(敌)×cf）
+  ROOT_REVEAL_EMPTY_CAMP_PEN: 0.35, // 根层同项（与 ROOT_REVEAL_DANGER_K 同口径）
+  REVEAL_CAMP_PROBE: 0,             // （28 轮废弃）旧抢营跳板加分——方向与用户棋感相反
+  ROOT_REVEAL_CAMP_PROBE: 0,
   REVEAL_OCC_CAMP_PEN: 8,       // 翻格：邻近「对方已翻明占据」行营的固定罚（×campFactor）
-  ROOT_REVEAL_CAMP_PROBE: 0.12, // 根层同项半强度（与 ROOT_REVEAL_DANGER_K 同口径）
   ROOT_REVEAL_OCC_CAMP_PEN: 6,
   // 01-01 用户棋感：己方已占行营（尤其中营+边营都在手）旁翻子 = 找可吃的目标：
   //   营内明子不可被吃，翻开邻格若出敌子下一手就能从营里安全出击。只认己方已明营子。
-  REVEAL_OWN_CAMP_ADJ: 6,       // 翻格动作分：每个邻接己方已明营子 +6（上限 2 个）
-  ROOT_REVEAL_OWN_CAMP_ADJ: 8,  // 根层：同上 × campFactor
+  REVEAL_OWN_CAMP_ADJ: 12,      // 翻格动作分：每个邻接己方已明营子 +12（上限 2 个）——28 轮 6→12
+  ROOT_REVEAL_OWN_CAMP_ADJ: 14, // 根层：同上 × campFactor —— 28 轮 8→14
   /* 12-30 用户棋感：军长/司令是决定胜负的高管 —— 有机会就要炸掉；
    *   司令吃军长只有在「周围没有已明敌炸弹」时才安全，安全才吃。
    *   （旧口径 ROOT_CAPTURE_RECAP_PEN 对炸弹恒罚 80 —— isBomb(piece) 恒真 ⇒
@@ -2923,9 +2978,13 @@ class HeuristicAI {
         if (isEngineer(q)) s += W.ROOT_HUNT_ENG + (this._escapeCount(st, nb, q) <= 1 ? 10 : 0);
         else if (isBomb(q)) s += W.ROOT_HUNT_BOMB;
       }
-      if (W.ROOT_REVEAL_CAMP_PROBE || W.ROOT_REVEAL_OCC_CAMP_PEN) {
+      if (W.ROOT_REVEAL_EMPTY_CAMP_PEN || W.ROOT_REVEAL_OCC_CAMP_PEN) {
         const cr = this._campAdjacencyRisk(st, a.target, side);
-        s += W.ROOT_REVEAL_CAMP_PROBE * cr.empty - W.ROOT_REVEAL_OCC_CAMP_PEN * cr.occ;
+        /* 28 轮：空营旁翻子 = 送营赌博 —— 按「翻出敌子概率」加权（公开账本） */
+        const pb = this._pool(st), totCR = pb.nR + pb.nB || 1;
+        const pOpp = (side === 'R' ? pb.nB : pb.nR) / totCR;
+        s -= W.ROOT_REVEAL_EMPTY_CAMP_PEN * cr.empty * pOpp
+           + W.ROOT_REVEAL_OCC_CAMP_PEN * cr.occ;
       }
       if (W.ROOT_REVEAL_OWN_CAMP_ADJ) {
         let ownAdj = 0;
@@ -2971,7 +3030,22 @@ class HeuristicAI {
       if (!dfn && atk && isCamp(st.board, a.dst) && !isCamp(st.board, a.src)
           && (!leavingCenter || centerOK)) {
         s += W.ROOT_CAMP_ENTER_BIAS * campFactor(st);   // 开局抢营优先级高，残局随 campFactor 衰减
-        if (W.ROOT_CAMP_ESCAPE_BIAS && this._recaptureRisk(st, a.src, side, atk) > 0) {
+        const inDanger = this._recaptureRisk(st, a.src, side, atk) > 0;
+        /* 28 轮：中营优先 —— 全场控制力最强，别让雷/旗侧营盖过去 */
+        if (W.ROOT_CENTER_CAMP_ENTER_BIAS && this._isCenterCamp(a.dst)) {
+          s += W.ROOT_CENTER_CAMP_ENTER_BIAS * campFactor(st);
+          /* 28 轮：中营进场看威胁 —— 对方一步/两步能进 ⇒ 立刻抢；无人抢 ⇒ 先边营 */
+          const urg = this._campContested(st, a.dst, side);
+          if (urg === 1) s += W.ROOT_CENTER_CAMP_URGENT_BIAS * campFactor(st);
+          else if (urg === 2) s += W.ROOT_CENTER_CAMP_URGENT2_BIAS * campFactor(st);
+          else s -= W.ROOT_CENTER_CAMP_DEFER_PEN * campFactor(st);
+        }
+        /* 28 轮：已明炸弹在营外被敌明子 1~2 步可及 ⇒ 立刻进邻近空营自保 */
+        if (W.ROOT_BOMB_SEEK_CAMP && isBomb(atk) && st.cellRevealed.get(a.src)
+            && this._bombCampDanger(st, a.src, side)) {
+          s += W.ROOT_BOMB_SEEK_CAMP * campFactor(st);
+        }
+        if (W.ROOT_CAMP_ESCAPE_BIAS && inDanger) {
           s += W.ROOT_CAMP_ESCAPE_BIAS;
         }
       }
@@ -2999,7 +3073,22 @@ class HeuristicAI {
         if (risk > 0) {
           // 按实际损失子力计价：军长吃团长后会被敌炸弹/司令反吃 ⇒ 罚 700×0.65=455
           s -= Math.max(W.ROOT_CAPTURE_RECAP_PEN, risk * W.ROOT_CAPTURE_RECAP_K);
-        } else if (isEngineer(dfn)) s += W.ROOT_KILL_ENG_BIAS;
+        } else {
+          if (isEngineer(dfn)) s += W.ROOT_KILL_ENG_BIAS;
+          /* 27 轮用户原则：安全的净赚吃子优先于抢营占位——吃后无敌明子一步反吃
+           *   即为落袋收益，加分压过抢营 bias（封顶防重复计价）；工兵击杀已另计。 */
+          if (!bombTrade && survives && !isEngineer(dfn) && W.ROOT_SAFE_CAPTURE_BIAS) {
+            const gain = this._scoreCombat(st, atk, dfn, side, a.src, a.dst);
+            if (gain > 0) s += Math.min(gain, W.ROOT_SAFE_CAPTURE_BIAS);
+          }
+        }
+        /* 28 轮：小子主动拆明炸弹 —— 净赚子力（炸弹220−排长80=140），还拔掉
+         *   对方唯一猎司令武器；工兵除外（排雷钥匙比炸弹值钱，不许拿去换）。
+         *   canHit 对炸弹恒真（pieceValue(炸弹)=−1），combat='X' 双亡，合法且合算。 */
+        if (W.ROOT_SAC_BOMB_BIAS && isBomb(dfn) && !isBomb(atk) && !isEngineer(atk)
+            && matval(atk) < matval(dfn)) {
+          s += W.ROOT_SAC_BOMB_BIAS + (matval(dfn) - matval(atk)) * W.ROOT_SAC_BOMB_K;
+        }
         // 军长/司令有机会就要炸掉；司令只有在无已明敌炸弹可报复时才安全吃军长
         if (bombTrade && matval(dfn) >= 700) s += W.ROOT_BOMB_KILL_TOP_BIAS;
         else if (!bombTrade && !isBomb(dfn) && matval(atk) >= 900
@@ -4249,16 +4338,23 @@ class HeuristicAI {
     return { flag, mine, val: flag * W.ROOT_CAMP_FLAG_BIAS + mine * W.ROOT_CAMP_MINE_BIAS };
   }
 
+  /* 旧营下一手会被敌明子踏进（28 轮：无接手时弃营 = 白送给对方蹲）。
+   *   只读已翻明敌子 = 纯公开信息，换边对称。 */
+  _campLeaveUnsafe(st, srcKey, view) {
+    const opp = view === 'R' ? 'B' : 'R';
+    for (const nb of st.board.roads.get(srcKey) || []) {
+      const q = st.cellPiece.get(nb);
+      if (q && q.side === opp && isMovable(q) && st.cellRevealed.get(nb)) return true;
+    }
+    return false;
+  }
+
   /* 营→营「让营交接」：旧营旁有更大的己方已翻明可动子可接手，且对手下一手抢不到旧营。
    *   24 轮补漏：我方走完这手就轮到对手；若对手已有明子一步能进旧营，
    *   己方大子根本来不及接手（截图蓝旅长让中营 (2,8)，红连长一步抢进）⇒ 交接不成立。 */
   _campHandoff(st, srcKey, view, atk) {
     if (!isCamp(st.board, srcKey) || !atk || !isMovable(atk)) return false;
-    const opp = view === 'R' ? 'B' : 'R';
-    for (const nb of st.board.roads.get(srcKey) || []) {
-      const q = st.cellPiece.get(nb);
-      if (q && q.side === opp && isMovable(q) && st.cellRevealed.get(nb)) return false;
-    }
+    if (this._campLeaveUnsafe(st, srcKey, view)) return false;
     for (const nb of st.board.roads.get(srcKey) || []) {
       const q = st.cellPiece.get(nb);
       if (q && q.side === view && isMovable(q) && st.cellRevealed.get(nb)
@@ -4315,11 +4411,21 @@ class HeuristicAI {
       if (this._campStrategic(st, c, view).val > 0) camps.push(c);
     }
     let march = false;
-    if (camps.length) {
+    /* 27 轮用户反馈：司令（matval≥900）坐行营是最安全位，「向雷/旗旁营推进一步」
+     *   对它毫无意义——只有小于司令的子才参与「营位升级第一步」的行军加分。 */
+    if (camps.length && matval(atk) < W.ROOT_UPGRADE_MARCH_MAX_VAL) {
       const h = this._bfsFromIdxMulti(st, camps, true);
       const d0 = this._bfsGet(h, a.src), d1 = this._bfsGet(h, a.dst);
-      march = d1 !== undefined && (d0 === undefined || d1 < d0);
+      /* 28 轮用户棋感：旗远暗子多时「向旗旁营推进一步」是空话——
+       *   行军只在已贴近战略营（≤4 步收尾）或残局迷雾散开（暗子 ≤12）时才算数。 */
+      let dark = 0;
+      for (const [c, p] of st.cellPiece) if (p && !st.cellRevealed.get(c)) dark++;
+      march = d1 !== undefined && (d0 === undefined || d1 < d0)
+        && (d1 <= 4 || dark <= 12);
     }
+    /* 28 轮用户棋感：没有更大己方明子接手时，旧营会被敌明子一步踏进 ⇒
+     *   「让营」= 白送（师长蹲进旧营等吃团长），march 加分一并取消。 */
+    if (march && !hand && this._campLeaveUnsafe(st, a.src, view)) march = false;
     return (hand ? W.ROOT_CAMP_HANDOFF : 0)
       + (march ? W.ROOT_CAMP_SWITCH_BIAS + (matval(atk) >= 250 ? W.ROOT_CAMP_BIG_FIT : 0) : 0);
   }
@@ -4452,6 +4558,56 @@ class HeuristicAI {
     return 0;
   }
 
+  /* 28 轮：已明炸弹的「自保威胁」判定（纯公开信息，换边对称）。
+   *   炸弹对任何攻击者都是双亡，敌小子换炸弹稳赚 ⇒ 只要敌明子一步内贴身、
+   *   或两步内可逼近（含抢先占进炸弹旁的空行营），炸弹就该立刻找营躲。
+   *   只扫 2 步公路邻域，铁路远射程交给 _recaptureRisk。 */
+  _bombCampDanger(st, srcKey, side) {
+    const opp = side === 'R' ? 'B' : 'R';
+    const threat = q => q && q.side === opp && isMovable(q) && !isFlag(q) && !isMine(q);
+    const seen = new Set([srcKey]);
+    const rd = st.board.roads.get(srcKey) || [];
+    for (const nb of rd) {
+      const q = st.cellPiece.get(nb);
+      if (q && st.cellRevealed.get(nb) && threat(q)) return true;
+      seen.add(nb);
+    }
+    for (const nb of rd) {
+      if (st.cellPiece.get(nb)) continue;              // 有子挡路（无论敌我）
+      for (const nb2 of st.board.roads.get(nb) || []) {
+        if (seen.has(nb2)) continue;
+        const q = st.cellPiece.get(nb2);
+        if (q && st.cellRevealed.get(nb2) && threat(q)) return true;
+      }
+    }
+    return false;
+  }
+
+  /* 28 轮：空营的「争夺威胁」分级（纯公开信息，换边对称）——
+   *   1 = 敌明子一步可达（下一手就能进营）⇒ 必须现在抢；
+   *   2 = 敌明子两步可达 ⇒ 次级威胁；
+   *   0 = 无人能抢 ⇒ 缓占（大子先去边营做翻子据点）。
+   *   进营只能走公路/行营斜路（铁路在行营处切断），只查 2 步公路邻域。 */
+  _campContested(st, campKey, side) {
+    const opp = side === 'R' ? 'B' : 'R';
+    const rd = st.board.roads.get(campKey) || [];
+    for (const nb of rd) {
+      const q = st.cellPiece.get(nb);
+      if (q && q.side === opp && isMovable(q) && st.cellRevealed.get(nb)
+          && !isFlag(q) && !isMine(q)) return 1;
+    }
+    for (const nb of rd) {
+      if (st.cellPiece.get(nb)) continue;        // 落了子（无论敌我）的格挡路，两步到不了
+      for (const nb2 of st.board.roads.get(nb) || []) {
+        if (nb2 === campKey) continue;
+        const q = st.cellPiece.get(nb2);
+        if (q && q.side === opp && isMovable(q) && st.cellRevealed.get(nb2)
+            && !isFlag(q) && !isMine(q)) return 2;
+      }
+    }
+    return 0;
+  }
+
   /* 行营邻接的「营权」信号（12-30 用户棋感，纯公开信息，换边对称）：
    *   empty = Σ邻近空营值 × campFactor —— 空营旁翻子是抢营跳板（翻出己方棋直接进营）；
    *   occ   = 邻近「对方已翻明占据」的行营数 × campFactor —— 翻出的子两头不讨好。 */
@@ -4508,10 +4664,14 @@ class HeuristicAI {
       }
       if (nearTarget) s += W.REVEAL_PROBE_TARGET;
     }
-    // 12-30 用户棋感：空营旁翻子是抢营跳板（正向鼓励），对方已占营旁翻子保留固定罚
-    if (W.REVEAL_CAMP_PROBE || W.REVEAL_OCC_CAMP_PEN) {
+    // 28 轮用户棋感④：空营旁翻子是「送营赌博」——翻出敌子对方下一手直接进营
+    //   （尤其中营）；按翻出敌子概率加权计罚。旧抢营跳板加分已废弃（REVEAL_CAMP_PROBE=0）。
+    if (W.REVEAL_EMPTY_CAMP_PEN || W.REVEAL_OCC_CAMP_PEN) {
       const cr = this._campAdjacencyRisk(st, pos, me);
-      s += W.REVEAL_CAMP_PROBE * cr.empty - W.REVEAL_OCC_CAMP_PEN * cr.occ;
+      const pb = this._pool(st), totCR = pb.nR + pb.nB || 1;
+      const pOpp = (me === 'R' ? pb.nB : pb.nR) / totCR;
+      s -= W.REVEAL_EMPTY_CAMP_PEN * cr.empty * pOpp
+         + W.REVEAL_OCC_CAMP_PEN * cr.occ;
     }
     // 01-01 用户棋感：己方已占行营（中营/边营）旁的暗格优先翻 —— 营内子安全，
     //   翻出敌子下一手就能从营里出击吃；只认己方已翻明营子（公开信息）。
@@ -4753,7 +4913,15 @@ class HeuristicAI {
         // 用户技巧二：中营是防御核心，能一步进就尽快进
         const [cx, cy] = unK(a.dst);
         if (cx === 2 && (cy === 3 || cy === 8)) score += W.CAMP_MID_BONUS * cf;
-        // 雷旁行营：翻出地雷后占住两侧入口（近层小子封正面，远层封工兵绕路）
+        // 28 轮：中营定向加分（动作层半强度，与根层 ROOT_CENTER_CAMP_ENTER_BIAS 同向）
+        if (W.ROOT_CENTER_CAMP_ENTER_BIAS && this._isCenterCamp(a.dst)) {
+          score += W.ROOT_CENTER_CAMP_ENTER_BIAS * 0.5 * cf;
+        }
+        // 28 轮：已明炸弹进营自保（动作层半强度）
+        if (W.BOMB_SEEK_CAMP_ACT && isBomb(atk) && st.cellRevealed.get(a.src)
+            && this._bombCampDanger(st, a.src, me)) {
+          score += W.BOMB_SEEK_CAMP_ACT * cf;
+        }        // 雷旁行营：翻出地雷后占住两侧入口（近层小子封正面，远层封工兵绕路）
         // 旗侧行营：翻出军旗后提前占，形成"占旗→行营→铁路"三角保护
         for (const nb of st.board.roads.get(a.dst)) {
           const np = st.cellPiece.get(nb);
@@ -5862,8 +6030,7 @@ function doAction(a, reason) {
     if (!legal.length) { st.winner = playFirst === 'R' ? 'B' : 'R'; st.winReason = 'nomove'; }
   }
   if (enteredPlay && !st.winner && !st.draw) {
-    toast('对局正式开始！你执' + SIDE_CN[G.human] + ' · ' +
-      (playFirst === G.human ? '你先走' : '对手先走'), false);
+    toast('对局正式开始！你执' + SIDE_CN[G.human]);   // 27 轮：颜色提示不再叠先手说明（先手在开局提示里）
   }
   render();
   if (st.winner || st.draw) { recordSnap(a, side, atkP, tgtP, reason); finish(); return true; }
@@ -6044,6 +6211,7 @@ function enterReplay() {
   G.adviceToken++; G.adviceFor = -1;                // 作废在途建议计算；退出复盘后重新算出子建议
   G.replay.base = cloneState(G.st);
   G.replay.active = true;
+  const bn27 = $('btnNew'); bn27.disabled = true; bn27.classList.add('dimmed');   // 复盘下重开不可用
   $('overlay').classList.remove('show');
   $('startOverlay').classList.remove('show');
   $('helpOverlay').classList.remove('show');
@@ -6057,6 +6225,7 @@ function exitReplay() {
   if (!G.replay.active) return;
   G.replay.active = false;
   G.st = G.replay.base;
+  const bn27 = $('btnNew'); bn27.disabled = false; bn27.classList.remove('dimmed');
   $('replayBar').classList.remove('show');
   G.adviceFor = -1; G.advice = null; G.adviceToken++;   // 退出复盘 → 重新计算/显示出子建议
   render();
@@ -6086,6 +6255,7 @@ function endReasonText(st) {
   if (st.winReason === 'flag') return '清雷后扛旗成功';
   if (st.winReason === 'strength') return '双方均已无工兵/炸弹 · 按子力总和判胜';
   if (st.winReason === 'nomove') return '对方无子可动';
+  if (st.winReason === 'annihilated') return '一方可动子已被吃光 · 全军覆没';
   return '';
 }
 
@@ -6291,8 +6461,7 @@ function newGame(seed, skipAI, randomFirst) {
   updateHudSides();
   buildBoard(); render();
   layout();   // 存量条填充后高度会变，再按实测重算一次棋盘尺寸
-  toast((G.firstSide === 'R' ? '开局：你先翻棋' : '开局：AI 先翻棋') +
-    ' · 同一方连续翻出两枚同色即执该色，随后提示「对局正式开始」');
+  toast(G.firstSide === 'R' ? '开局：你先翻棋' : '开局：AI 先翻棋');   // 27 轮：先手提示不再叠定色规则说明
   if (!skipAI) maybeAI();
 }
 
@@ -6305,7 +6474,10 @@ $('btnSound').addEventListener('click', () => {
   toast(G.mute ? '音效已关闭' : '音效已开启');
   saveGame();
 });
-$('btnNew').addEventListener('click', () => newGame());
+$('btnNew').addEventListener('click', () => {
+  if (G.replay.active) { toast('先退出复盘，再重开一局'); return; }   // 27 轮：复盘下重开不可用
+  newGame();
+});
 $('btnAgain').addEventListener('click', () => newGame());
 $('btnLevel').addEventListener('click', () => {
   G.level = (G.level + 1) % LEVELS.length;
@@ -6852,6 +7024,9 @@ function runUiSelfTest() {
     T('和棋原因文案：重复走子/追杀/同意', /重复/.test(endReasonText({ draw: true, drawReason: 'repeat' }))
       && /追杀/.test(endReasonText({ draw: true, drawReason: 'chase' }))
       && /同意/.test(endReasonText({ draw: true, drawReason: 'agree' })));
+    T('胜负原因文案：覆灭/无棋可走/扛旗', /覆没/.test(endReasonText({ draw: false, winReason: 'annihilated' }))
+      && /无子可动/.test(endReasonText({ draw: false, winReason: 'nomove' }))
+      && /扛旗/.test(endReasonText({ draw: false, winReason: 'flag' })));
     // 定色进入对局 → 均势局面下玩家提和，AI 应接受（同意和棋）
     setupFlipToPlay('R');
     G.st.currentSide = G.human;
@@ -7006,6 +7181,31 @@ function runUiSelfTest() {
       && cs26.color === 'rgb(255, 255, 255)' && parseFloat(cs26.borderTopWidth) >= 1.5,
       cs26.fontSize + ' / ' + cs26.fontWeight + ' / ' + cs26.color + ' / border ' + cs26.borderTopWidth);
     T('提示停留 ≥4000ms（实得 ' + TOAST_MS + 'ms）', TOAST_MS >= 4000);
+  }
+
+  // 27) 01-01 用户反馈：复盘下重开禁用；复盘条长文可滚动；提示文案职责拆分
+  {
+    const csRp = getComputedStyle($('replayInfo'));
+    T('复盘条长文换行且超高可滚动（不再截断省略）',
+      csRp.overflowY === 'auto' && csRp.whiteSpace === 'normal',
+      'overflowY=' + csRp.overflowY + ' whiteSpace=' + csRp.whiteSpace);
+    G.noAI = true; G.watch = false;
+    newGame(811, true);
+    T('先手提示不叠定色说明（无「随后」）',
+      /开局：(你|AI)先翻棋/.test(toastEl.textContent.trim()) && !/随后/.test(toastEl.textContent));
+    setupFlipToPlay('R');
+    T('定色完成提示只报颜色（无「先走」）',
+      /对局正式开始！你执(红|蓝)$/.test(toastEl.textContent));
+    for (let i = 0; i < 2 && !G.st.winner && !G.st.draw; i++) {
+      const acts27 = legalActions(G.st, G.st.currentSide);
+      const mv27 = acts27.find(a => a.kind === 'move') || acts27[0];
+      if (mv27) doAction(mv27);
+    }
+    const seedBefore = G.seed;
+    enterReplay();
+    T('复盘模式下重开按钮禁用', $('btnNew').disabled === true);
+    exitReplay();
+    T('退出复盘后重开按钮恢复可用', $('btnNew').disabled === false && G.seed === seedBefore);
   }
 
   // 输出到覆盖层
