@@ -76,6 +76,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        // 进程被系统回收前再落一次盘（与页面 pagehide/visibilitychange 双保险）
+        if (web != null) {
+            try {
+                web.evaluateJavascript("window.TLApp && TLApp.saveGame()", null);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    @Override
     public void onBackPressed() {
         if (web != null && web.canGoBack()) {
             web.goBack();

@@ -158,19 +158,32 @@ TL.W.AB_TIME_MS = 1e9;
   for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
   st.cellPiece.set(TL.K(0,2), { side: 'R', rank: '团长' });   // 紧邻空营 (1,2)
   st.cellRevealed.set(TL.K(0,2), true);
-  let placed = 0;                                              // 撒 20 颗暗子模拟开局
-  for (const c of st.board.cells) {
-    if (placed >= 20) break;
-    if (c === TL.K(0,2) || TL.isCamp(st.board, c)) continue;
-    st.cellPiece.set(c, { side: placed % 2 ? 'B' : 'R', rank: '排长' });
-    placed++;
-  }
   // 注(10-16 第二轮)：原来只撒暗子，蓝方**一个明子都没有** → 它一步都走不了
   //   → 任何着法的搜索值都是 +1e6（立即判胜），这条断言其实是靠候选顺序"碰巧"过的。
   //   候选：checkStrengthWin 只要任一方还有工兵/炸弹就跳过裁决，所以这里放工兵。
   //   放在战场另一头（离我方雷区 y≈0 足够远），不会触发 EVAL_MINE_THREAT 干扰本项。
   st.cellPiece.set(TL.K(4, 11), { side: 'B', rank: '工兵' });
   st.cellRevealed.set(TL.K(4, 11), true);
+  // 12-30：撒 20 颗暗子模拟开局。旧写法 20 颗全是「排长」违反编制 → 信念池 derived
+  //   总数 48 ≠ 暗格 20，自洽失败走雅量回退，翻子期望被系统性放大 ⇒ AI 改选翻子。
+  //   现在按真实编制铺暗子（每色 10 颗可动子），盘面缺额如实记 dead，保持池自洽。
+  const hiddenR = ['师长', '旅长', '营长', '连长', '连长', '排长', '排长', '工兵', '炸弹', '地雷'];
+  const hiddenB = ['师长', '旅长', '营长', '连长', '连长', '排长', '排长', '工兵', '炸弹', '地雷'];
+  let hi = 0;
+  for (const c of st.board.cells) {
+    if (hi >= 20) break;
+    if (c === TL.K(0,2) || c === TL.K(4,11) || TL.isCamp(st.board, c)) continue;
+    const side = hi % 2 ? 'B' : 'R';
+    st.cellPiece.set(c, { side, rank: (side === 'R' ? hiddenR : hiddenB)[hi >> 1] });
+    hi++;
+  }
+  const SETUP_CNT = { '司令':1,'军长':1,'师长':2,'旅长':2,'团长':2,'营长':2,
+                      '连长':3,'排长':3,'工兵':3,'炸弹':2,'地雷':3,'军旗':1 };
+  const onBoard = { R: {}, B: {} };
+  for (const [, p] of st.cellPiece) if (p) onBoard[p.side][p.rank] = (onBoard[p.side][p.rank] || 0) + 1;
+  for (const S of ['R', 'B']) for (const rk in SETUP_CNT) {
+    for (let n = SETUP_CNT[rk] - (onBoard[S][rk] || 0); n > 0; n--) st.dead.push([S, rk]);
+  }
   const ai = new TL.HeuristicAI('R', mulberry32(11), 0);      // temperature=0 去随机
   const a = ai.choose(st);
   ok(a && a.kind === 'move' && a.dst === TL.K(1,2),
@@ -472,7 +485,9 @@ TL.W.AB_TIME_MS = 1e9;
     put(1,2,'R','军长'); put(1,3,'B','团长');
     if (withThreat) put(1,4,'B','司令');       // 团长身后一步的对方司令
     put(4,4,'R','旅长');
-    put(3,9,'R','工兵'); put(0,9,'B','工兵');  // 留工兵避免触发子力判和裁决
+    // B 工兵放 (2,0)：远离 R 工兵 (3,9)。若放 (0,9)，R 可走 工兵(3,9)→(2,10) 沿铁路
+    // 换掉 B 工兵（同归于尽）→ 子力裁决直接判 R 胜，测试意图（吃团长）被更强的胜法盖过。
+    put(3,9,'R','工兵'); put(2,0,'B','工兵');
     put(2,11,'B','军旗'); put(2,5,'R','军旗');
     st.currentSide = 'R';
     return st;
@@ -565,14 +580,22 @@ TL.W.AB_TIME_MS = 1e9;
   ok(st.phase === 'PLAY', '中局状态就绪（phase=PLAY）');
   const t0 = Date.now();
   const a1 = (new TL.HeuristicAI('R', TL.mulberry32(9), 0)).choose(st);
-  const ms = Date.now() - t0;
-  ok(ms < 2500, '中局单步搜索 < 2.5s（实测 ' + ms + 'ms）');
   const acts = legalActions(st, 'R');
   const legal = acts.some(x => x.kind === a1.kind && (x.target || x.dst) === (a1.target || a1.dst)
     && (x.src === a1.src));
   ok(legal, '搜索产物是合法动作（' + JSON.stringify(a1) + '）');
   const a2 = (new TL.HeuristicAI('R', TL.mulberry32(9), 0)).choose(st);
   ok(JSON.stringify(a1) === JSON.stringify(a2), 'temperature=0 搜索确定性：两次同选');
+  // 12-31：耗时断言改测**真实交互预算（AB_TIME_MS=280）**下的单步墙钟。
+  //   旧版在 AB_TIME_MS=1e9（节点预算 2200 约束）下测，受宿主负载影响会跑到 5~6s；
+  //   而玩家实际交互用的是 280ms 硬止损（每 16 节点查钟），这里如实测它。
+  const tMsSave = TL.W.AB_TIME_MS;
+  TL.W.AB_TIME_MS = 280;
+  const t2 = Date.now();
+  (new TL.HeuristicAI('R', TL.mulberry32(9), 0)).choose(st);
+  const msProd = Date.now() - t2;
+  TL.W.AB_TIME_MS = tMsSave;
+  ok(msProd < 1500, '中局单步搜索（交互预算 280ms）< 1.5s（实测 ' + msProd + 'ms）');
   // 信念池导出与计数
   const pool = TL.hiddenPool(st);
   let n = 0; for (const S of ['R','B']) for (const rk in pool[S]) n += pool[S][rk];
@@ -654,36 +677,148 @@ TL.W.AB_TIME_MS = 1e9;
   ok(rc && rc.depth >= 2, '理由含搜索深度（depth=' + (rc ? rc.depth : '?') + '）');
 }
 
-/* 27) 反排雷：敌方已明工兵逼近我方雷区 → 走位加分 + 叶子评估预警（技巧七：残局先保雷） */
+/* 27) 反排雷（修正版）：只认「已翻明」的地雷 —— 暗雷不可碰，本变体没有固定雷区。
+ *   旧测试按底线距离判定（敌工兵在 y=1 就警报），等于内建一个不存在的雷区。 */
 {
-  const mk = (engY) => {
+  const mk = (engY, mineRevealed) => {
     const st = newState(demoLayout());
     st.phase = 'PLAY'; st.currentSide = 'R';
     for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
     st.redMinesCleared = 0;   // 红方(我)雷未清 → 需保雷
-    // 我方（红）司令在右中腹，远离自家雷区（y=0 附近）
+    // 我方（红）司令在右中腹
     st.cellPiece.set(TL.K(4, 5), { side: 'R', rank: '司令' });  st.cellRevealed.set(TL.K(4, 5), true);
-    // 敌方（蓝）工兵：engY 控制离我方雷区(y≈0)的远近
+    // 我方已明地雷在 (2,1)；engY 控制敌方工兵与它的距离
+    st.cellPiece.set(TL.K(2, 1), { side: 'R', rank: '地雷' });  st.cellRevealed.set(TL.K(2, 1), !!mineRevealed);
     st.cellPiece.set(TL.K(2, engY), { side: 'B', rank: '工兵' }); st.cellRevealed.set(TL.K(2, engY), true);
     // 各留一个不可动/无关子，避免"无子可动"判负干扰
-    st.cellPiece.set(TL.K(0, 6), { side: 'R', rank: '地雷' });  st.cellRevealed.set(TL.K(0, 6), true);
-    st.cellPiece.set(TL.K(4, 6), { side: 'B', rank: '地雷' });  st.cellRevealed.set(TL.K(4, 6), true);
+    st.cellPiece.set(TL.K(0, 6), { side: 'R', rank: '地雷' });  st.cellRevealed.set(TL.K(0, 6), false);
+    st.cellPiece.set(TL.K(4, 6), { side: 'B', rank: '地雷' });  st.cellRevealed.set(TL.K(4, 6), false);
     return st;
   };
   const ai = new TL.HeuristicAI('R', () => 0.5, 0);
-  // 敌工兵贴着我雷区（y=1）：向它靠拢应得正分，远离应不得分
-  const st = mk(1);
-  const near = ai._mineDefense(st, TL.K(4, 5), TL.K(3, 5), st.cellPiece.get(TL.K(4, 5)));  // 更近(到(2,1)距离6)
-  const away = ai._mineDefense(st, TL.K(4, 5), TL.K(4, 7), st.cellPiece.get(TL.K(4, 5)));  // 更远
-  ok(near > 0 && near > away, '反排雷：向逼近的敌工兵靠拢加分（近=' + Math.round(near) + ' > 远=' + Math.round(away) + '）');
-  // 叶子评估：敌工兵贴近我雷区 → 我的局面分更低
-  const stNear = mk(1), stFar = mk(9);
+  // 敌工兵贴着我的「明」雷 (2,2)：向它靠拢应得正分，远离不得分
+  const st = mk(2, true);
+  const near = ai._mineDefense(st, TL.K(4, 5), TL.K(3, 5), st.cellPiece.get(TL.K(4, 5)));
+  const away = ai._mineDefense(st, TL.K(4, 5), TL.K(4, 7), st.cellPiece.get(TL.K(4, 5)));
+  ok(near > 0 && near > away, '反排雷：向逼近明雷的敌工兵靠拢加分（近=' + Math.round(near) + ' > 远=' + Math.round(away) + '）');
+  // 该雷未翻明 → 对方工兵根本碰不了它 → 不存在防守目标
+  const stHidden = mk(2, false);
+  ok(ai._mineDefense(stHidden, TL.K(4, 5), TL.K(3, 5), stHidden.cellPiece.get(TL.K(4, 5))) === 0,
+     '反排雷：地雷未翻明 ⇒ 不预警（暗雷不可碰）');
+  // 叶子评估：敌工兵贴近我已明雷 → 我的局面分更低
+  const stNear = mk(2, true), stFar = mk(9, true);
   ok(ai._evaluate(stNear) < ai._evaluate(stFar),
-     '反排雷：敌工兵贴我雷区时评估更低（' + Math.round(ai._evaluate(stNear)) + ' < ' + Math.round(ai._evaluate(stFar)) + '）');
+     '反排雷：敌工兵贴我已明雷时评估更低（' + Math.round(ai._evaluate(stNear)) + ' < ' + Math.round(ai._evaluate(stFar)) + '）');
+  // 没有明雷时，工兵站在哪一行不再影响评估（旧版有 9-|y-底线| 的幻影雷区分）
+  const stNoMineA = mk(9, false), stNoMineB = mk(2, false);
+  ok(Math.abs(ai._evaluate(stNoMineA) - ai._evaluate(stNoMineB)) < 0.01,
+     '无明雷时评估不再按半场距离奖励工兵（幻影雷区已除，差=' +
+     Math.abs(ai._evaluate(stNoMineA) - ai._evaluate(stNoMineB)).toFixed(2) + '）');
   // 我雷已清完 → 不再有防御项
-  const stDone = mk(1); stDone.redMinesCleared = 3;
+  const stDone = mk(2, true); stDone.redMinesCleared = 3;
   ok(ai._mineDefense(stDone, TL.K(4, 5), TL.K(3, 5), stDone.cellPiece.get(TL.K(4, 5))) === 0,
      '反排雷：我方雷清完后不再触发（避免无效走位）');
+}
+
+/* 27b) 用户反馈：工兵不该毫无目的地离开行营（「工兵(3,9)→(3,10) 推进排雷」无明雷时是幻影） */
+{
+  const st = newState(demoLayout());
+  st.phase = 'PLAY'; st.currentSide = 'R';
+  for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+  const put = (x, y, side, rank, rev) => { st.cellPiece.set(TL.K(x, y), { side, rank }); st.cellRevealed.set(TL.K(x, y), !!rev); };
+  put(3, 9, 'R', '工兵', true);        // 我方工兵在行营 (3,9)；(3,10) 留空
+  put(0, 11, 'B', '军旗', true); put(0, 0, 'R', '军旗', true);
+  put(1, 5, 'R', '司令', true);
+  put(4, 5, 'B', '司令', true);
+  // 铺 16 个暗子保持 campFactor = 1，同时提供翻子候选
+  let n = 0;
+  for (const c of st.board.cells) {
+    if (n >= 16) break;
+    if (st.cellPiece.get(c)) continue;
+    const [x, y] = TL.unK(c);
+    if (x === 2 && (y === 2 || y === 3 || y === 4)) continue;
+    st.cellPiece.set(c, { side: n % 2 ? 'R' : 'B', rank: n % 3 ? '连长' : '排长' });
+    st.cellRevealed.set(c, false);
+    n++;
+  }
+  const ai = new TL.HeuristicAI('R', () => 0.5, 0);
+  const mv = { kind: 'move', src: TL.K(3, 9), dst: TL.K(3, 10) };
+  ok(ai._approachBonus(st, TL.K(3, 9), TL.K(3, 10), 'R') === 0, '无明雷时工兵走位没有排雷推进分');
+  ok(ai._actionTag(st, mv).label !== '推进排雷', '无明雷时不贴「推进排雷」标签（实际 ' + ai._actionTag(st, mv).label + '）');
+  const scMove = ai._scoreRaw(st, mv, 'R');
+  // 有明雷时：逼近明雷才给正分，并贴「推进排雷」
+  st.cellPiece.set(TL.K(3, 11), { side: 'B', rank: '地雷' }); st.cellRevealed.set(TL.K(3, 11), true);
+  ok(ai._approachBonus(st, TL.K(3, 9), TL.K(3, 10), 'R') > 0, '有明雷时逼近明雷有正分');
+  ok(ai._actionTag(st, mv).label === '推进排雷' && /已翻明/.test(ai._actionTag(st, mv).detail),
+     '有明雷且逼近时标签为「推进排雷」且说明写明已翻明（' + ai._actionTag(st, mv).detail + '）');
+  void scMove;
+}
+
+/* 27c) 01-01 用户反馈：蓝方排长「主动出营」不合理 —— 行营内不可被吃，无明确目标离营必须重罚 */
+{
+  const build = (seed, mover) => {
+    const st = newState(demoLayout());
+    initialSetup(st, mulberry32(seed));
+    st.phase = 'PLAY'; st.currentSide = 'R';
+    const find = (s, r) => { for (const [c, p] of st.cellPiece) if (p && p.side === s && p.rank === r) return c; return null; };
+    const pk = find('R', mover);
+    const pl = st.cellPiece.get(pk);
+    st.cellPiece.set(pk, null);
+    st.cellPiece.set(TL.K(1, 2), pl); st.cellRevealed.set(TL.K(1, 2), true);     // 进空行营 (1,2)
+    st.cellPiece.set(pk, st.cellPiece.get(TL.K(2, 1))); st.cellRevealed.set(pk, false);
+    st.cellPiece.set(TL.K(2, 1), null); st.cellRevealed.set(TL.K(2, 1), false);   // (2,1) 留空
+    for (const [s, r] of [['B', '军旗'], ['R', '军旗'], ['R', '司令'], ['B', '司令']]) {
+      const c = find(s, r); if (c && !isCamp(st.board, c)) st.cellRevealed.set(c, true);
+    }
+    return { st, find };
+  };
+  const ai = new TL.HeuristicAI('R', () => 0.5, 0);
+  const K0 = TL.W.ROOT_CAMP_IDLE_LEAVE_PEN;
+  const baseOf = (st) => {
+    ai._deadline = Date.now() + 1e9; ai._aborted = false; ai._nodes = 0; ai._world = null; ai._rootK = 0;
+    const r = ai._rootRank(st, 'R', 2, [{ kind: 'move', src: TL.K(1, 2), dst: TL.K(2, 1) }], 0, 0);
+    return r.length ? r[0].base : null;
+  };
+  const deltaWith = (st) => {
+    const on = baseOf(st);
+    TL.W.ROOT_CAMP_IDLE_LEAVE_PEN = 0; const off = baseOf(st); TL.W.ROOT_CAMP_IDLE_LEAVE_PEN = K0;
+    return on === null || off === null ? null : on - off;
+  };
+
+  // ① 排长无目标离营 → 根层扣 ROOT_CAMP_IDLE_LEAVE_PEN（须 > 中级难度抖动 26，否则会被 jitter 翻上来）
+  const a = build(5, '排长');
+  const dIdle = deltaWith(a.st);
+  ok(dIdle !== null && dIdle <= -K0 + 0.01 && K0 > 26,
+     '排长无目标离营 → 根层重罚 −' + K0 + ' 分（实测 ' + (dIdle === null ? 'null' : dIdle.toFixed(1)) + '，须大于难度抖动 26）');
+  ai._deadline = Date.now() + 1e9; ai._nodes = 0;
+  const pick = ai.choose(a.st);
+  const idleLeave = pick && pick.kind === 'move' && pick.src === TL.K(1, 2) && !isCamp(a.st.board, pick.dst);
+  ok(!idleLeave, '排长在行营里不会无故离营（choose = ' + (pick && pick.kind) + ' ' + (pick && (pick.dst || pick.target)) + '）');
+
+  // ② 旗门已开（3 雷清完）且 dst 更近敌旗 → 豁免；未清完不豁免
+  const b = build(5, '排长');
+  const fk = b.find('B', '军旗');
+  const occ = b.st.cellPiece.get(TL.K(4, 0));
+  b.st.cellPiece.set(fk, occ); b.st.cellRevealed.set(fk, false);
+  b.st.cellPiece.set(TL.K(4, 0), { side: 'B', rank: '军旗' }); b.st.cellRevealed.set(TL.K(4, 0), true);
+  b.st.blueMinesCleared = 3;
+  const dFlag = deltaWith(b.st);
+  ok(dFlag !== null && Math.abs(dFlag) < 0.01, '旗门已开且更近敌旗 → 出营不罚（实测 ' + (dFlag === null ? 'null' : dFlag.toFixed(1)) + '）');
+  b.st.blueMinesCleared = 0;
+  const dNoClear = deltaWith(b.st);
+  ok(dNoClear !== null && dNoClear <= -K0 + 0.01, '未清完 3 雷时即便更近敌旗也不豁免（实测 ' + (dNoClear === null ? 'null' : dNoClear.toFixed(1)) + '）');
+
+  // ③ 工兵朝已翻明敌雷出营 → 豁免；无明雷 → 照罚（幻影雷区已除）
+  const c = build(9, '工兵');
+  const mk = c.find('B', '地雷');
+  const occ2 = c.st.cellPiece.get(TL.K(4, 0));
+  c.st.cellPiece.set(mk, occ2); c.st.cellRevealed.set(mk, false);
+  c.st.cellPiece.set(TL.K(4, 0), { side: 'B', rank: '地雷' }); c.st.cellRevealed.set(TL.K(4, 0), true);
+  const dEngYes = deltaWith(c.st);
+  ok(dEngYes !== null && Math.abs(dEngYes) < 0.01, '工兵朝已明敌雷出营 → 豁免（实测 ' + (dEngYes === null ? 'null' : dEngYes.toFixed(1)) + '）');
+  c.st.cellPiece.set(TL.K(4, 0), null); c.st.cellRevealed.set(TL.K(4, 0), false);
+  const dEngNo = deltaWith(c.st);
+  ok(dEngNo !== null && dEngNo <= -TL.W.ROOT_ENG_IDLE_LEAVE_PEN + 0.01, '无明雷时工兵离营照罚 −' + TL.W.ROOT_ENG_IDLE_LEAVE_PEN + '（实测 ' + (dEngNo === null ? 'null' : dEngNo.toFixed(1)) + '）');
 }
 
 /* 28) 炸弹贴脸炸司令（用户反馈"炸弹不炸司令"）：_scoreCombat 必须 > 任何调站位 */
@@ -786,7 +921,9 @@ TL.W.AB_TIME_MS = 1e9;
     const put = (x, y, side, rank) => { st.cellPiece.set(TL.K(x, y), { side, rank }); st.cellRevealed.set(TL.K(x, y), true); };
     put(px, py, 'R', '排长');
     put(0, 0, 'R', '军旗'); put(0, 11, 'B', '军旗');
-    put(0, 9, 'B', '工兵'); put(0, 1, 'B', '工兵');
+    // 01-01：B 工兵 原先放 (0,1)/(0,9)，会被角营 (1,2) 的排长斜吃（悬子评估 → 角营虚高）；
+    //   挪到两营都够不着的 (4,5)/(4,6)，让本测只比 EVAL_CAMP_CENTER 差值
+    put(4, 5, 'B', '工兵'); put(4, 6, 'B', '工兵');
     // 注(10-16)：EVAL_CAMP_CENTER 乘 campFactor，暗子 < 8 时该系数为 0 →
     //   必须铺暗子模拟真实中盘，否则中营加成整个失效，测出来的是别处成分的差值。
     {
@@ -1161,11 +1298,13 @@ TL.W.AB_TIME_MS = 1e9;
   const sOut = mkC('1,3');
   ok(ai._actionTag(sOut, { kind: 'move', src: '1,3', dst: '2,3' }).label === '占中营',
      '思路标签：营外进中营 = 占中营');
-  // 营→营不得吃到逼近导向：在 (0,2) 放一颗明雷 —— 没有门槛时 工兵(2,3)→(1,2)
-  //   会拿到 approach=(3-1)×34=+68，足以倒贴 JITTER+CENTER 罚分。门槛必须拦住它。
+  // 营→营不得吃到逼近导向：在 (0,0) 放一颗明雷（距 (2,3)=5、距 (1,2)=3，且**不**邻接
+  //   目标营 (1,2)）—— 没有门槛时 工兵(2,3)→(1,2) 会拿到 approach=2×34=+68，
+  //   足以倒贴 JITTER+CENTER 罚分。注意雷若放 (0,2) 就紧贴目标营，属于 20 轮新增的
+  //   「占雷侧营」有目的升级（应豁免 jitter），不能用来测逼近泄漏。
   const sMine = mkC('2,3');
-  sMine.cellPiece.set('0,2', P('B', MINE));
-  sMine.cellRevealed.set('0,2', true);
+  sMine.cellPiece.set('0,0', P('B', MINE));
+  sMine.cellRevealed.set('0,0', true);
   const gated = ai._scorePlainMove(sMine, { kind: 'move', src: '2,3', dst: '1,2' }, 'R');
   // 无门槛时该步会拿到 approach=(3−1)×34=+68 → 变成 +25 的「好棋」；
   // 门槛生效 ⇒ 即便 zoneBias 有 ±15 噪声也必须停在深亏区（-25 以下）。
@@ -1761,6 +1900,1152 @@ TL.W.AB_TIME_MS = 1e9;
   const ai = new TL.HeuristicAI('R', mulberry32(1), 0);
   ok(TL.W.EVAL_ACTION_TIE === 0 && Math.abs(ai._evaluate(st, true) - ai._evaluate(st, false)) < 1e-9,
      '注入关闭时 _evaluate(true/false) 逐点相等且不再空转 _scoreRaw');
+}
+
+/* ── 12-29 用户棋感：营是稀缺资源，抢到手 + 障碍对方进营 ────────────────── */
+{
+  const st = newState(demoLayout(), 60);
+  for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+  st.phase = 'PLAY'; st.currentSide = 'B';
+  st.cellPiece.set('2,8', P('B', '团长')); st.cellRevealed.set('2,8', true);
+  st.cellPiece.set('1,6', P('R', '营长')); st.cellRevealed.set('1,6', true);
+  st.cellPiece.set('0,6', P('R', '营长')); // 暗营长：不得计入公开阻挡
+  const ai = new TL.HeuristicAI('B', mulberry32(7), 0);
+  const move = { kind: 'move', src: '2,8', dst: '1,7' };
+  ok(ai._campBlockCount(st, '1,7', 'B') === 1,
+     '阻营只统计对方已翻明大子（暗营长不计，实测 ' + ai._campBlockCount(st, '1,7', 'B') + '）');
+  ok(ai._isCriticalCampBlock(st, '1,7', 'B'),
+     '(1,7) 是红营长唯一空营进营口（未指定出发营时的静态口径）');
+  ok(ai._isCriticalCampBlock(st, '1,7', 'B', '2,8') === true,
+     '01-01 新语义：中营→边营堵口时让出的中营下一手无人能进 ⇒ 仍算关键堵营（不丢中营）');
+  ok(ai._actionTag(st, move).label === '关键堵营',
+     '中营→边营堵口贴「关键堵营」（实测 ' + ai._actionTag(st, move).label + '）');
+  ok(ai._scorePlainMove(st, move, 'B') > 0,
+     '关键堵营豁免弃中营互跳罚（实测 ' + ai._scorePlainMove(st, move, 'B').toFixed(1) + '）');
+  // 对照：若让出的中营下一手会被敌明子踏进（R 旅长 贴 (2,7)），就不是关键堵营
+  const st2 = TL.cloneState(st);
+  st2.cellPiece.set('2,7', P('R', '旅长')); st2.cellRevealed.set('2,7', true);
+  ok(ai._isCriticalCampBlock(st2, '1,7', 'B', '2,8') === false,
+     '让出的中营若下一手会被敌明子进占（(2,7) 红旅长）⇒ 不算关键堵营');
+  ok(ai._actionTag(st2, move).label === '弃中营',
+     '且贴「弃中营」（实测 ' + ai._actionTag(st2, move).label + '）');
+}
+
+/* ── 12-29 用户棋感：占营避险 / 敌大子旁不盲翻 / 不拿大子硬吃小子 ────────── */
+{
+  const st = newState(demoLayout(), 60);
+  initialSetup(st, mulberry32(7));   // 保留暗子密度 ⇒ hiddenPool 自洽、campFactor=1
+  const put = (s, c, p, rev) => {
+    const old = s.cellPiece.get(c);
+    if (old && !(p && p.side === old.side && p.rank === old.rank && rev)) s.dead.push([old.side, old.rank]);
+    s.cellPiece.set(c, p || null); s.cellRevealed.set(c, !!rev);
+  };
+  put(st, '2,5', P('R', '旅长'), true);
+  put(st, '2,6', P('B', '工兵'), true);
+  put(st, '1,6', P('B', '师长'), true);
+  st.phase = 'PLAY'; st.currentSide = 'R';
+  const ai = new TL.HeuristicAI('R', mulberry32(3), 0);
+  ok(ai._recaptureRisk(st, '2,6', 'R', P('R', '旅长')) === TL.MATERIAL_VALUE['旅长'],
+     '吃子落点邻接敌明师长 ⇒ 反吃风险等于被吃子真实子力');
+  ok(ai._recaptureRisk(st, '2,3', 'R', P('R', '旅长')) === 0,
+     '行营落点免疫反吃（营内明子不可被吃）');
+  const risky = ai._scoreCombat(st, P('R', '旅长'), P('B', '工兵'), 'R', '2,5', '2,6');
+  const st2 = TL.cloneState(st); put(st2, '1,6', null, false);
+  const safe = ai._scoreCombat(st2, P('R', '旅长'), P('B', '工兵'), 'R', '2,5', '2,6');
+  ok(safe - risky > 200 && risky < 0,
+     '旅长吃工兵若被敌师长反吃则变负分，先翻附近暗子找小子（实测 ' +
+     risky.toFixed(0) + ' vs ' + safe.toFixed(0) + '）');
+  const dangerSt = TL.cloneState(st);
+  put(dangerSt, '0,3', P('B', '司令'), true);
+  const k0 = TL.W.REVEAL_DANGER_K;
+  TL.W.REVEAL_DANGER_K = 0;
+  const nearBase = ai._scoreReveal(dangerSt, '0,4', 'R');
+  TL.W.REVEAL_DANGER_K = k0;
+  const near = ai._scoreReveal(dangerSt, '0,4', 'R');
+  ok(near < nearBase - 15,
+     '敌方明司令旁翻子按公开信息扣危险分（实测 ' + nearBase.toFixed(1) + ' → ' +
+     near.toFixed(1) + '）');
+  const full = TL.cloneState(dangerSt);
+  put(full, '1,2', P('B', '团长'), true);
+  put(full, '2,8', P('B', '营长'), true);   // 上下半区各占一营
+  const half = TL.cloneState(full);
+  put(half, '1,2', null, false);            // 只留下半区一个营
+  const aiB = new TL.HeuristicAI('B', mulberry32(3), 0);
+  const bal0 = TL.W.CAMP_HALF_BALANCE;
+  const gainOn = aiB._evaluate(full, false) - aiB._evaluate(half, false);
+  TL.W.CAMP_HALF_BALANCE = 0;
+  const gainOff = aiB._evaluate(full, false) - aiB._evaluate(half, false);
+  TL.W.CAMP_HALF_BALANCE = bal0;
+  ok(gainOn - gainOff > 5,
+     '上下半区各占一营获得均衡分（零和，实测增益 +' + (gainOn - gainOff).toFixed(1) + '）');
+}
+
+/* ── 12-30 用户棋感：亮出的子尽快进营 / 行营旁翻子白送营权 ────────────────── */
+{
+  const st = newState(demoLayout(), 60);
+  initialSetup(st, mulberry32(7));
+  const put = (s, c, p, rev) => {
+    const old = s.cellPiece.get(c);
+    if (old && !(p && p.side === old.side && p.rank === old.rank && rev)) s.dead.push([old.side, old.rank]);
+    s.cellPiece.set(c, p || null); s.cellRevealed.set(c, !!rev);
+  };
+  // 复现截图第 3 步：红排长亮出在 (2,4)，夹在空边营 (1,4)(3,4) 与空中营 (2,3) 之间；
+  // 蓝旅长亮出在 (2,7)。donor 格记阵亡腾编制，亮子格静默覆写（与 _camp_claim_probe 同构，保持 hiddenPool 自洽）。
+  const donor = (s, key) => {
+    const old = s.cellPiece.get(key);
+    if (old) { s.dead.push([old.side, old.rank]); s.cellPiece.set(key, null); s.cellRevealed.set(key, false); }
+  };
+  donor(st, '0,3');
+  st.cellPiece.set('2,4', P('R', '排长')); st.cellRevealed.set('2,4', true);
+  donor(st, '4,8');
+  st.cellPiece.set('2,7', P('B', '旅长')); st.cellRevealed.set('2,7', true);
+  st.phase = 'PLAY'; st.currentSide = 'R';
+  const ai = new TL.HeuristicAI('R', mulberry32(3), 0);
+  const cr = ai._campAdjacencyRisk(st, '1,3', 'R');   // (1,3) 挨着空营 (1,2)(1,4)(2,3)
+  ok(cr.empty > 15 && cr.occ === 0,
+     '(1,3) 邻接三个空行营 ⇒ 抢营跳板信号随营值×campFactor 累计（实测 empty ' +
+     cr.empty.toFixed(1) + '，occ ' + cr.occ + '）');
+  const stOcc = TL.cloneState(st);
+  put(stOcc, '2,3', P('B', '营长'), true);            // 中营被对方翻明占据
+  const crOcc = ai._campAdjacencyRisk(stOcc, '1,3', 'R');
+  ok(crOcc.occ >= 1 && crOcc.empty < cr.empty,
+     '中营被对方占据后转为固定 occupancy 罚且空营跳板信号消失（实测 occ ' +
+     crOcc.occ + '，empty ' + crOcc.empty.toFixed(1) + '）');
+  const kProbe = TL.W.REVEAL_CAMP_PROBE;
+  const withProbe = ai._scoreReveal(st, '1,3', 'R');
+  TL.W.REVEAL_CAMP_PROBE = 0;
+  const noProbe = ai._scoreReveal(st, '1,3', 'R');
+  TL.W.REVEAL_CAMP_PROBE = kProbe;
+  ok(withProbe - noProbe > 5,
+     '空营旁翻子获得抢营跳板正向加分（开关差值 +' + (withProbe - noProbe).toFixed(1) + '）');
+  // 根层：排长进营应压过边缘翻子（温度 0、预算无限 ⇒ 完全确定）
+  ai._deadline = Infinity;
+  const cands = ai._candidates(st, 'R', 2, true);
+  const rk = ai._rootRank(st, 'R', 2, cands, 0, 0);
+  rk.sort((x, y) => y.base - x.base);
+  const idx = rk.findIndex(r => r.a.kind === 'move' && r.a.src === '2,4' &&
+    (r.a.dst === '1,4' || r.a.dst === '3,4' || r.a.dst === '2,3'));
+  ok(idx === 0,
+     '开局亮出的排长应先进营（根排名 ' + idx + '，首选 ' +
+     (rk[0].a.kind === 'reveal' ? '翻' + rk[0].a.target : rk[0].a.src + '>' + rk[0].a.dst) + '）');
+}
+
+/* ── 12-30 用户棋感：炸弹炸军长/司令不吃反吃罚并领猎杀偏置；司令安全吃军长 ── */
+{
+  const st = newState(demoLayout(), 60);
+  initialSetup(st, mulberry32(11));
+  const donor = (s, key) => {
+    const o = s.cellPiece.get(key);
+    if (o) { s.dead.push([o.side, o.rank]); s.cellPiece.set(key, null); s.cellRevealed.set(key, false); }
+  };
+  const put = (s, c, p, rev) => {
+    const old = s.cellPiece.get(c);
+    if (old && !(p && p.side === old.side && p.rank === old.rank && rev)) s.dead.push([old.side, old.rank]);
+    s.cellPiece.set(c, p || null); s.cellRevealed.set(c, !!rev);
+  };
+  const ai = new TL.HeuristicAI('R', mulberry32(3), 0);
+  ai._deadline = Infinity;
+  const k1 = TL.W.ROOT_BOMB_KILL_TOP_BIAS, k2 = TL.W.ROOT_CAPTURE_RECAP_PEN;
+  // ① 炸弹(2,4)×已明敌司令(2,5)：双亡无反吃，反吃罚必须为 0（旧口径恒罚 80）
+  donor(st, '0,3');
+  put(st, '2,4', P('R', '炸弹'), true);
+  donor(st, '4,8');
+  put(st, '2,5', P('B', '司令'), true);
+  st.phase = 'PLAY'; st.currentSide = 'R';
+  const bombAct = { kind: 'move', src: '2,4', dst: '2,5' };
+  TL.W.ROOT_BOMB_KILL_TOP_BIAS = 0;
+  const penOn = ai._rootRank(st, 'R', 2, [bombAct], 0, 0)[0].base;
+  TL.W.ROOT_CAPTURE_RECAP_PEN = 0;
+  const allOff = ai._rootRank(st, 'R', 2, [bombAct], 0, 0)[0].base;
+  TL.W.ROOT_CAPTURE_RECAP_PEN = k2; TL.W.ROOT_BOMB_KILL_TOP_BIAS = k1;
+  ok(Math.abs(penOn - allOff) < 1e-6,
+     '炸弹吃司令不吃反吃罚（双亡被吃子已消失，实测差 ' + (penOn - allOff).toFixed(2) + '）');
+  const biasOn = ai._rootRank(st, 'R', 2, [bombAct], 0, 0)[0].base;
+  TL.W.ROOT_BOMB_KILL_TOP_BIAS = 0;
+  const biasOff = ai._rootRank(st, 'R', 2, [bombAct], 0, 0)[0].base;
+  TL.W.ROOT_BOMB_KILL_TOP_BIAS = k1;
+  ok(Math.abs(biasOn - biasOff - k1) < 1e-6,
+     '炸弹炸已明司令领高管猎杀偏置 +' + k1 + '（实测差 ' + (biasOn - biasOff).toFixed(2) + '）');
+  // ② 司令吃军长：周围无已明敌炸弹 ⇒ 领安全吃偏置；有已明敌炸弹 ⇒ 改吃反吃罚
+  donor(st, '0,7');
+  put(st, '2,4', P('R', '司令'), true);
+  donor(st, '4,8');
+  put(st, '2,5', P('B', '军长'), true);
+  st.phase = 'PLAY'; st.currentSide = 'R';
+  const cmdAct = { kind: 'move', src: '2,4', dst: '2,5' };
+  const k3 = TL.W.ROOT_CMD_EAT_BIAS;
+  TL.W.ROOT_CMD_EAT_BIAS = 0;
+  const noBomb = ai._rootRank(st, 'R', 2, [cmdAct], 0, 0)[0].base;
+  TL.W.ROOT_CMD_EAT_BIAS = k3;
+  const withBias = ai._rootRank(st, 'R', 2, [cmdAct], 0, 0)[0].base;
+  ok(Math.abs(withBias - noBomb - k3) < 1e-6,
+     '司令安全吃军长（无已明敌炸弹）领安全吃偏置 +' + k3 + '（实测差 ' + (withBias - noBomb).toFixed(2) + '）');
+  put(st, '1,5', P('B', '炸弹'), true);              // 敌明炸弹一步邻接 (2,5)
+  const guarded = ai._rootRank(st, 'R', 2, [cmdAct], 0, 0)[0].base;
+  const kK = TL.W.ROOT_CAPTURE_RECAP_K;
+  const expPen = Math.max(k2, TL.MATERIAL_VALUE['司令'] * kK);
+  TL.W.ROOT_CMD_EAT_BIAS = 0;
+  TL.W.ROOT_CAPTURE_RECAP_PEN = 0;
+  TL.W.ROOT_CAPTURE_RECAP_K = 0;
+  const guardedBare = ai._rootRank(st, 'R', 2, [cmdAct], 0, 0)[0].base;
+  TL.W.ROOT_CAPTURE_RECAP_PEN = k2; TL.W.ROOT_CAPTURE_RECAP_K = kK; TL.W.ROOT_CMD_EAT_BIAS = k3;
+  ok(Math.abs(guarded - guardedBare + expPen) < 1e-6 && expPen > k2,
+     '敌明炸弹在侧时司令吃军长按子力损失罚 −' + expPen + '（>旧一刀切 ' + k2 + '，实测差 ' +
+     (guarded - guardedBare).toFixed(2) + '）');
+}
+
+/* ── 12-31 用户棋感：关键堵营不得「让出中营」，大子旁落子要罚 ─────────── */
+{
+  const st = newState(demoLayout(), 60);
+  for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+  st.phase = 'PLAY'; st.currentSide = 'R';
+  // 复现截图：红旅长坐中营 (2,8)，蓝明司令 (2,7) 唯一当前空营是 (1,7)
+  st.cellPiece.set('2,8', P('R', '旅长')); st.cellRevealed.set('2,8', true);
+  st.cellPiece.set('3,7', P('R', '连长')); st.cellRevealed.set('3,7', true); // 占住另一空营，使 (1,7) 走子前确实是唯一空营口
+  st.cellPiece.set('2,7', P('B', '司令')); st.cellRevealed.set('2,7', true);
+  const ai = new TL.HeuristicAI('R', mulberry32(31), 0);
+  const mv = { kind: 'move', src: '2,8', dst: '1,7' };
+  ok(ai._isCriticalCampBlock(st, '1,7', 'R') === true,
+     '走子前 (1,7) 确为蓝司令唯一空营进营口（对照口径）');
+  ok(ai._isCriticalCampBlock(st, '1,7', 'R', '2,8') === false,
+     '旅长离开中营后自己腾出 (2,8)，(1,7) 不再是「唯一进营口」');
+  ok(ai._actionTag(st, mv).label !== '关键堵营',
+     '让出中营的挪营不再贴「关键堵营」标签（实测 ' + ai._actionTag(st, mv).label + '）');
+  const kBlk = TL.W.ROOT_CAMP_BLOCK_BIAS;
+  TL.W.ROOT_CAMP_BLOCK_BIAS = 0;
+  const off = ai._rootRank(st, 'R', 2, [mv], 0, 0)[0].base;
+  TL.W.ROOT_CAMP_BLOCK_BIAS = kBlk;
+  const on = ai._rootRank(st, 'R', 2, [mv], 0, 0)[0].base;
+  ok(Math.abs(on - off) < 1e-6,
+     '让出中营的挪营不吃 +' + kBlk + ' 关键堵营偏置（实测差 ' + (on - off).toFixed(2) + '）');
+  const j0 = TL.W.CAMP_JITTER_PEN, sPen = ai._scorePlainMove(st, mv, 'R');
+  TL.W.CAMP_JITTER_PEN = 0;
+  const sFree = ai._scorePlainMove(st, mv, 'R');
+  TL.W.CAMP_JITTER_PEN = j0;
+  ok(sFree - sPen > 15,
+     '弃中营互跳罚恢复生效（实测罚 ' + (sFree - sPen).toFixed(1) + '）');
+}
+{
+  const st = newState(demoLayout(), 60);
+  initialSetup(st, mulberry32(19));
+  const put = (c, p, rev) => {
+    const old = st.cellPiece.get(c);
+    if (old && !(p && p.side === old.side && p.rank === old.rank && rev)) st.dead.push([old.side, old.rank]);
+    st.cellPiece.set(c, p || null); st.cellRevealed.set(c, !!rev);
+  };
+  // 蓝明司令在 (2,7)：红连长落 (2,6) = 贴脸送吃，落 (3,5) = 安全
+  put('2,7', P('B', '司令'), true);
+  put('2,5', P('R', '连长'), true);
+  put('2,6', null, false); put('3,5', null, false); put('0,6', null, false);
+  put('1,6', null, false);
+  st.phase = 'PLAY'; st.currentSide = 'R';
+  const ai = new TL.HeuristicAI('R', mulberry32(19), 0);
+  const danger = { kind: 'move', src: '2,5', dst: '2,6' };
+  const safe   = { kind: 'move', src: '2,5', dst: '3,5' };
+  const k = TL.W.ROOT_BIG_ADJ_PEN_K;
+  const dOn = ai._rootRank(st, 'R', 2, [danger], 0, 0)[0].base;
+  const sOn = ai._rootRank(st, 'R', 2, [safe], 0, 0)[0].base;
+  TL.W.ROOT_BIG_ADJ_PEN_K = 0;
+  const dOff = ai._rootRank(st, 'R', 2, [danger], 0, 0)[0].base;
+  const sOff = ai._rootRank(st, 'R', 2, [safe], 0, 0)[0].base;
+  TL.W.ROOT_BIG_ADJ_PEN_K = k;
+  ok(Math.abs(dOff - dOn - 120 * k) < 1e-6,
+     '连长落到敌明司令一步可吃格按子力罚 −' + (120 * k).toFixed(1) + '（实测差 ' + (dOff - dOn).toFixed(2) + '）');
+  ok(Math.abs(sOff - sOn) < 1e-6,
+     '安全落点不受大子邻接罚影响（实测差 ' + (sOff - sOn).toFixed(2) + '）');
+  // 蓝明炸弹沿铁路 (0,6) 可打到 (2,6)：红司令落此格按上限罚
+  put('2,5', P('R', '司令'), true);
+  put('0,6', P('B', '炸弹'), true);
+  const cmd = { kind: 'move', src: '2,5', dst: '2,6' };
+  const cOn = ai._rootRank(st, 'R', 2, [cmd], 0, 0)[0].base;
+  TL.W.ROOT_BIG_ADJ_PEN_K = 0;
+  const cOff = ai._rootRank(st, 'R', 2, [cmd], 0, 0)[0].base;
+  TL.W.ROOT_BIG_ADJ_PEN_K = k;
+  ok(Math.abs(cOff - cOn - TL.W.ROOT_BIG_ADJ_PEN_CAP) < 1e-6,
+     '司令落进敌明炸弹铁路射程吃满暴露罚上限 −' + TL.W.ROOT_BIG_ADJ_PEN_CAP +
+     '（实测差 ' + (cOff - cOn).toFixed(2) + '）');
+}
+
+/* ── 12-31：和棋处理 + 大子出营 / 吃子被炸 / 工兵铁路机动 ───────────────── */
+{
+  // ① 和棋：翻子也必须计入「无吃子进度」（旧版翻子清零 → 永远拖不到判和）
+  {
+    const st = newState(demoLayout(), 5);
+    initialSetup(st, mulberry32(5));
+    st.phase = 'PLAY'; st.currentSide = 'R'; st.noCaptureStreak = 0;
+    const rv = legalActions(st, 'R').find(a => a.kind === 'reveal');
+    applyAction(st, 'R', rv);
+    ok(st.noCaptureStreak === 1, '对局期翻子计入无吃子进度（实测 ' + st.noCaptureStreak + '）');
+    st.noCaptureStreak = 4; st.draw = false;
+    const rv2 = legalActions(st, 'R').find(a => a.kind === 'reveal');
+    applyAction(st, 'R', rv2);
+    ok(st.draw === true && st.winReason === 'draw',
+       '无吃子达到和棋阈值即判和（翻子亦触发，实测 streak=' + st.noCaptureStreak + '）');
+  }
+  // ② 反吃风险评估覆盖铁路直线射程（军长吃子后被远处炸弹沿铁路炸）
+  {
+    const st = newState(demoLayout(), 60);
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    st.phase = 'PLAY'; st.currentSide = 'R';
+    st.cellPiece.set('0,6', P('B', '炸弹')); st.cellRevealed.set('0,6', true);
+    const ai = new TL.HeuristicAI('R', mulberry32(3), 0);
+    ok(ai._recaptureRisk(st, '2,6', 'R', P('R', '军长')) === TL.MATERIAL_VALUE['军长'],
+       '敌明炸弹沿铁路直线可打到 ⇒ 反吃风险 = 军长子力（旧版只看邻接会漏）');
+    st.cellPiece.set('1,6', P('R', '排长')); st.cellRevealed.set('1,6', true);   // 中间有子挡住
+    ok(ai._recaptureRisk(st, '2,6', 'R', P('R', '军长')) === 0,
+       '铁路中间被棋子挡住 ⇒ 炸弹打不到，无反吃风险');
+  }
+  // ③ 军长吃子后被炸弹反吃：根层按损失子力重罚（不再是一刀切 −80）
+  {
+    const st = newState(demoLayout(), 60);
+    initialSetup(st, mulberry32(12));
+    const put = (c, p, rev) => {
+      const old = st.cellPiece.get(c);
+      if (old && !(p && p.side === old.side && p.rank === old.rank && rev)) st.dead.push([old.side, old.rank]);
+      st.cellPiece.set(c, p || null); st.cellRevealed.set(c, !!rev);
+    };
+    put('0,6', P('B', '炸弹'), true);
+    put('1,6', null, false);
+    put('2,6', P('B', '团长'), true);
+    put('2,5', P('R', '军长'), true);
+    st.phase = 'PLAY'; st.currentSide = 'R';
+    const ai = new TL.HeuristicAI('R', mulberry32(3), 0);
+    ai._deadline = Infinity;
+    const act = { kind: 'move', src: '2,5', dst: '2,6' };
+    const kOn = TL.W.ROOT_CAPTURE_RECAP_K, pOn = TL.W.ROOT_CAPTURE_RECAP_PEN;
+    const exp = Math.max(pOn, TL.MATERIAL_VALUE['军长'] * kOn);
+    const on = ai._rootRank(st, 'R', 2, [act], 0, 0)[0].base;
+    TL.W.ROOT_CAPTURE_RECAP_K = 0; TL.W.ROOT_CAPTURE_RECAP_PEN = 0;
+    const off = ai._rootRank(st, 'R', 2, [act], 0, 0)[0].base;
+    TL.W.ROOT_CAPTURE_RECAP_K = kOn; TL.W.ROOT_CAPTURE_RECAP_PEN = pOn;
+    ok(Math.abs(off - on - exp) < 1e-6 && exp > 400,
+       '军长吃团长后被铁路炸弹反吃罚 −' + exp + '（按子力 700×' + kOn + '，实测差 ' +
+       (off - on).toFixed(2) + '）');
+  }
+  // ④ 大子无意义离营：动作分与根层双重罚（根层独立于 action clamp）
+  {
+    const st = newState(demoLayout(), 60);
+    initialSetup(st, mulberry32(21));
+    const put = (c, p, rev) => {
+      const old = st.cellPiece.get(c);
+      if (old && !(p && p.side === old.side && p.rank === old.rank && rev)) st.dead.push([old.side, old.rank]);
+      st.cellPiece.set(c, p || null); st.cellRevealed.set(c, !!rev);
+    };
+    put('2,3', P('R', '军长'), true);
+    put('2,4', null, false);
+    st.phase = 'PLAY'; st.currentSide = 'R';
+    const ai = new TL.HeuristicAI('R', mulberry32(3), 0);
+    ai._deadline = Infinity;
+    const mv = { kind: 'move', src: '2,3', dst: '2,4' };
+    const kA = TL.W.BIG_CAMP_LEAVE_PEN;
+    const sOn = ai._scorePlainMove(st, mv, 'R');
+    TL.W.BIG_CAMP_LEAVE_PEN = 0;
+    const sOff = ai._scorePlainMove(st, mv, 'R');
+    TL.W.BIG_CAMP_LEAVE_PEN = kA;
+    ok(sOff - sOn >= kA * 0.6 - 1e-6, '军长空走出营动作分额外罚 −' + kA + '（实测 ' + (sOff - sOn).toFixed(1) + '）');
+    const kR = TL.W.ROOT_BIG_IDLE_LEAVE_PEN;
+    const rOn = ai._rootRank(st, 'R', 2, [mv], 0, 0)[0].base;
+    TL.W.ROOT_BIG_IDLE_LEAVE_PEN = 0;
+    const rOff = ai._rootRank(st, 'R', 2, [mv], 0, 0)[0].base;
+    TL.W.ROOT_BIG_IDLE_LEAVE_PEN = kR;
+    ok(Math.abs(rOff - rOn - kR) < 1e-6, '军长空走出营根层偏置 −' + kR + '（实测 ' + (rOff - rOn).toFixed(1) + '）');
+  }
+  // ⑤ 工兵上铁路机动加分（铁路网可拐弯，拆雷/扛旗更快）
+  {
+    const st = newState(demoLayout(), 60);
+    initialSetup(st, mulberry32(23));
+    const put = (c, p, rev) => {
+      const old = st.cellPiece.get(c);
+      if (old && !(p && p.side === old.side && p.rank === old.rank && rev)) st.dead.push([old.side, old.rank]);
+      st.cellPiece.set(c, p || null); st.cellRevealed.set(c, !!rev);
+    };
+    put('2,4', P('R', '工兵'), true);
+    put('2,5', null, false);
+    st.phase = 'PLAY'; st.currentSide = 'R';
+    const ai = new TL.HeuristicAI('R', mulberry32(3), 0);
+    const mv = { kind: 'move', src: '2,4', dst: '2,5' };
+    const kE = TL.W.ENG_RAIL_BONUS;
+    const on = ai._scorePlainMove(st, mv, 'R');
+    TL.W.ENG_RAIL_BONUS = 0;
+    const off = ai._scorePlainMove(st, mv, 'R');
+    TL.W.ENG_RAIL_BONUS = kE;
+    ok(on - off > 4, '工兵走上铁路获得机动加分 +' + (on - off).toFixed(1) + '（ENG_RAIL_BONUS=' + kE + '）');
+  }
+}
+
+/* ── 01-01：翻翻棋和棋规则（50 步无吃子 / 重复走子 / 追杀同一子 / 双方同意）+ 提和判定 ── */
+{
+  const blank = (limit) => {
+    const st = newState(demoLayout(), limit === undefined ? 200 : limit);
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    st.phase = 'PLAY'; st.currentSide = 'R'; st.blueMinesCleared = 0; st.redMinesCleared = 0;
+    return st;
+  };
+  const put = (st, c, side, rk) => { st.cellPiece.set(c, P(side, rk)); st.cellRevealed.set(c, true); };
+  const mv = (st, side, src, dst) => {
+    st.currentSide = side;
+    const r = applyAction(st, side, { kind: 'move', src, dst });
+    if (!r.ok) throw new Error('illegal ' + src + '>' + dst + ' ' + r.msg);
+    return r;
+  };
+
+  // ① 默认阈值 50 步无吃子
+  ok(newState(demoLayout()).DRAW_STREAK_LIMIT === 50, '默认无吃子判和阈值 = 50 步（翻翻棋规则）');
+  {
+    const st = blank(50);
+    put(st, '0,0', 'R', '排长'); put(st, '4,0', 'B', '排长');
+    st.noCaptureStreak = 48;
+    mv(st, 'R', '0,0', '0,1');
+    ok(!st.draw && st.noCaptureStreak === 49, '无吃子 49 步不判和');
+    mv(st, 'B', '4,0', '4,1');
+    ok(st.draw && st.winReason === 'draw' && st.drawReason === 'fifty', '无吃子满 50 步判和（drawReason=fifty）');
+  }
+
+  // ② 同一对格子重复走子超过 5 次判和
+  {
+    const st = blank(200);
+    put(st, '0,0', 'R', '排长'); put(st, '4,0', 'B', '排长');
+    for (let i = 0; i < 6 && !st.draw; i++) {
+      mv(st, 'R', i % 2 ? '0,1' : '0,0', i % 2 ? '0,0' : '0,1');
+      if (st.draw) break;
+      ok(st.noCaptureStreak < 190 && !st.draw || i === 5, '重复走子第 ' + (i + 1) + ' 次前不判和');
+      mv(st, 'B', i % 2 ? '4,1' : '4,0', i % 2 ? '4,0' : '4,1');
+    }
+    ok(st.draw && st.drawReason === 'repeat', '同一对格子重复走子超过 5 次判和（drawReason=repeat）');
+  }
+
+  // ③ 连续追杀同一枚敌子超过 5 次判和
+  {
+    const st = blank(200);
+    put(st, '0,10', 'R', '司令'); put(st, '4,10', 'B', '排长'); put(st, '4,0', 'B', '排长');
+    const seq = [['0,10', '1,10'], ['1,10', '2,10'], ['2,10', '3,10'], ['3,10', '2,10'], ['2,10', '1,10'], ['1,10', '3,10']];
+    let bd = ['4,0', '4,1'];
+    for (let i = 0; i < 6 && !st.draw; i++) {
+      mv(st, 'R', seq[i][0], seq[i][1]);
+      if (i < 5) ok(!st.draw && st.chase && st.chase.count === i + 1, '追杀同一子第 ' + (i + 1) + ' 次未判和（count=' + (st.chase && st.chase.count) + '）');
+      if (st.draw) break;
+      mv(st, 'B', bd[0], bd[1]); [bd[0], bd[1]] = [bd[1], bd[0]];
+    }
+    ok(st.draw && st.drawReason === 'chase', '连续追杀同一敌子超过 5 次判和（drawReason=chase）');
+  }
+
+  // ④ 吃子清空重复走子 / 追杀计数
+  {
+    const st = blank(200);
+    put(st, '0,0', 'R', '排长'); put(st, '4,0', 'B', '排长'); put(st, '0,5', 'B', '团长');
+    mv(st, 'R', '0,0', '0,1'); mv(st, 'R', '0,1', '0,0');
+    ok(Object.keys(st.rep).length > 0, '重复走子计数已累计（吃子前）');
+    put(st, '0,0', 'R', '司令');   // 换成能吃的子
+    mv(st, 'R', '0,0', '0,5');
+    ok(st.noCaptureStreak === 0 && Object.keys(st.rep).length === 0 && st.chase === null,
+       '吃子后清空重复走子/追杀计数与无吃子进度');
+  }
+
+  // ⑤ 双方同意和棋
+  {
+    const st = blank(200);
+    ok(TL.agreeDraw(st) === true && st.draw === true && st.drawReason === 'agree', 'agreeDraw：双方同意和棋（drawReason=agree）');
+    ok(TL.agreeDraw(st) === false, 'agreeDraw：终局态幂等（不覆盖已有结果）');
+  }
+
+  // ⑥ 提和判定 drawVerdict：领先拒绝 / 落后接受 / 均势可接受且后盘可主动提和
+  {
+    const st = newState(demoLayout(), 50);
+    initialSetup(st, mulberry32(7));
+    st.phase = 'PLAY'; st.currentSide = 'R';
+    const ai = new TL.HeuristicAI('R', mulberry32(3), 0);
+    const dv0 = ai.drawVerdict(st, 'R');
+    ok(dv0.accept === true && Math.abs(dv0.score) < 1e-6, '开局均势：接受和棋（score=' + dv0.score + '）');
+    // 去掉蓝方司令+军长 → 红方明显领先
+    for (const rk of ['司令', '军长']) {
+      for (const [c, p] of st.cellPiece) {
+        if (p && p.side === 'B' && p.rank === rk && !st.cellRevealed.get(c)) {
+          st.cellPiece.set(c, null); st.dead.push(['B', rk]); break;
+        }
+      }
+    }
+    const dvR = ai.drawVerdict(st, 'R'), dvB = ai.drawVerdict(st, 'B');
+    ok(dvR.score > 25 && dvR.accept === false, '红方领先时拒绝和棋（score=' + dvR.score + '）');
+    ok(dvB.score < -25 && dvB.accept === true, '蓝方落后时接受和棋（score=' + dvB.score + '）');
+    ok(dvR.offer === false && dvB.offer === false, '领先方不主动提和，落后方也不主动提和（offer=false）');
+    st.noCaptureStreak = 40;   // 距 50 步判和只差 10 步
+    const dvNear = ai.drawVerdict(st, 'B');
+    ok(dvNear.accept === true && dvNear.offer === true, '临近无吃子判和且均势/落后时 AI 会主动提和（offer=true）');
+  }
+}
+
+/* ── 01-01 第十七轮：搜索缓存失效 + 翻子期望展开 + 暗子身份置换不变性（不开图） ── */
+{
+  /* ① _simulate(reveal) 里 `_modalPiece(st2)` 会把「翻前」的信念池塞进单槽缓存，
+   *    applyAction 就地翻明同一个 st2 后缓存立即过期。旧代码不清 → 后续 _pool(st2)
+   *    返回多一枚暗子的旧池 → hiddenPool 自洽失败 → 整棵子树降级 _degradedPool。
+   *    这里直接复现：模拟翻一格后，池必须与实际暗格数一致且 exact。 */
+  const st = newState(demoLayout(), 200);
+  initialSetup(st, mulberry32(11));
+  st.phase = 'PLAY'; st.currentSide = 'R';
+  const ai = new TL.HeuristicAI('R', mulberry32(5), 0);
+  const target = [...st.board.cells].find(c => {
+    const p = st.cellPiece.get(c); return p && !st.cellRevealed.get(c) && !isCamp(st.board, c);
+  });
+  ok(!!target, '①前提：开局存在可翻暗格');
+  ai._poolNow = null; ai._poolNowSt = null;
+  const st2 = ai._simulate(st, 'R', { kind: 'reveal', target });
+  ok(!!st2 && st2.cellRevealed.get(target) === true, '①前提：_simulate 翻格后该格已翻明');
+  let nDark2 = 0;
+  for (const [c, p] of st2.cellPiece) if (p && !st2.cellRevealed.get(c)) nDark2++;
+  const pool2 = ai._pool(st2);
+  ok(pool2.exact === true && (pool2.nR + pool2.nB) === nDark2,
+     '①翻子模拟后信念池缓存同步失效（exact=' + pool2.exact + '，配额=' + (pool2.nR + pool2.nB) + '，暗格=' + nDark2 + '）');
+
+  /* ② _revealExpected 的身份校验：旧版用「对象引用比较」，而 cloneState/一致世界
+   *    铺牌都会克隆棋子对象 ⇒ 当世界在该格恰好就是该假设身份时（_conditionWorld 短路
+   *    返回原 world）恒判 false ⇒ 翻子期望整体失效并悄悄退回单样本 _simulate。
+   *    修复后（按 side/rank 身份比较）必须真的给出有限期望值。 */
+  const st3 = newState(demoLayout(), 200);
+  initialSetup(st3, mulberry32(11));
+  st3.phase = 'PLAY'; st3.currentSide = 'R';
+  const ai3 = new TL.HeuristicAI('R', mulberry32(5), 0);
+  const t3 = [...st3.board.cells].find(c => {
+    const p = st3.cellPiece.get(c); return p && !st3.cellRevealed.get(c) && !isCamp(st3.board, c);
+  });
+  const sm3 = ai3._revealSamples(st3, TL.W.REVEAL_SAMPLES);
+  ok(sm3.length > 0, '②前提：信念池能给出翻子假设样本');
+  // 造一副「一致世界」且让该格恰好就是第一假设身份 → 命中 _conditionWorld 短路分支
+  const w3 = ai3._conditionWorldFresh(st3, t3, P(sm3[0][0], sm3[0][1]));
+  ok(!!w3, '②前提：能按信念池洗出整盘一致世界');
+  const base3 = ai3._applyWorld(st3, w3);
+  base3.__w = w3;
+  const ev = ai3._revealExpected(base3, 'R', { kind: 'reveal', target: t3 }, 2);
+  ok(typeof ev === 'number' && isFinite(ev),
+     '②世界该格=假设身份时 _revealExpected 仍返回有限期望值（非 null 回退；实得 ' + ev + '）');
+
+  /* ③ 不开图契约：把全部**未翻明**棋子的身份在暗格之间轮换（公开信息完全不变：
+   *    暗格数、编制池、明子、阵亡列表都一样），_evaluate 必须逐分不变。
+   *    差值 ≠ 0 就说明评估函数读了某个暗子的真实 side/rank。 */
+  const st4 = newState(demoLayout(), 200);
+  initialSetup(st4, mulberry32(7));
+  st4.phase = 'PLAY'; st4.currentSide = 'R';
+  { // 翻两张（一红一蓝）让明暗混排，避免"全暗"特例
+    const rvR = [...st4.board.cells].find(c => { const p = st4.cellPiece.get(c); return p && p.side === 'R' && !isCamp(st4.board, c); });
+    applyAction(st4, 'R', { kind: 'reveal', target: rvR });
+    endOfTurn(st4);
+    const rvB = [...st4.board.cells].find(c => { const p = st4.cellPiece.get(c); return p && p.side === 'B' && !isCamp(st4.board, c); });
+    applyAction(st4, 'B', { kind: 'reveal', target: rvB });
+    endOfTurn(st4);
+    st4.phase = 'PLAY'; st4.currentSide = 'R';
+  }
+  const hiddenCells = [...st4.board.cells].filter(c => { const p = st4.cellPiece.get(c); return p && !st4.cellRevealed.get(c); });
+  const st4p = TL.cloneState(st4);
+  if (hiddenCells.length >= 2) {
+    const old = hiddenCells.map(c => st4.cellPiece.get(c));
+    for (let i = 0; i < hiddenCells.length; i++) st4p.cellPiece.set(hiddenCells[i], old[(i + 1) % hiddenCells.length]);
+  }
+  const ai4 = new TL.HeuristicAI('R', mulberry32(9), 0);
+  ai4._poolNow = null; ai4._poolNowSt = null;
+  const vA = ai4._evaluate(st4, false);
+  ai4._poolNow = null; ai4._poolNowSt = null;
+  const vB = ai4._evaluate(st4p, false);
+  ok(Math.abs(vA - vB) < 1e-6 && ai4._pool(st4p).exact === true,
+     '③暗子身份置换后 _evaluate 逐分不变（不开图，' + vA.toFixed(3) + ' vs ' + vB.toFixed(3) + '）');
+  ai4._poolNow = null; ai4._poolNowSt = null;
+  const tA = ai4._evaluate(st4, true);
+  ai4._poolNow = null; ai4._poolNowSt = null;
+  const tB = ai4._evaluate(st4p, true);
+  ok(Math.abs(tA - tB) < 1e-6, '③暗子身份置换后 _evaluate(tieAction) 也不变（' + tA.toFixed(3) + ' vs ' + tB.toFixed(3) + '）');
+}
+
+
+/* ══ 第十八轮：对手最强回应预测 _forecastReply / lastChoice.predict ══ */
+{
+  /* 造一个「我方已明子被敌明子一步可吃」的局面：从初始布局里找一对相邻的
+   *   异色棋子（非行营），把两者翻明，轮到能吃的一方。 */
+  let stF = null, rcF = null, bcF = null;
+  for (let seed = 1; seed < 80 && !rcF; seed++) {
+    const s = newState(demoLayout(), 300);
+    initialSetup(s, mulberry32(seed));
+    for (const [c, p] of s.cellPiece) {
+      if (!p || isCamp(s.board, c) || !TL.isMovable(p) || TL.isMine(p) || TL.isFlag(p)) continue;
+      for (const nb of s.board.roads.get(c) || []) {
+        if (isCamp(s.board, nb)) continue;
+        const q = s.cellPiece.get(nb);
+        if (!q || q.side === p.side || TL.isFlag(q) || TL.isMine(q)) continue;
+        if (combat(p, q) === 'A') { rcF = c; bcF = nb; stF = s; break; }
+      }
+      if (rcF) break;
+    }
+  }
+  ok(!!rcF, '①前提：找到相邻异色且一方可吃的局面');
+  if (rcF) {
+    stF.phase = 'PLAY'; stF.currentSide = 'R';
+    stF.cellRevealed.set(rcF, true); stF.cellRevealed.set(bcF, true);
+    const aiF = new TL.HeuristicAI('B', mulberry32(3), 0);   // 上一手是蓝，这里预测红回应
+    aiF._poolNow = null; aiF._poolNowSt = null;
+    const pr = aiF._forecastReply(stF);
+    const [bx, by] = TL.unK(bcF);
+    ok(!!pr && pr.desc.endsWith('→(' + bx + ',' + by + ')'),
+       '①_forecastReply 预测到对手的吃子动作（实得 ' + (pr && pr.desc) + '）');
+    ok(!!pr && pr.label === '吃子', '①预测动作的标签按对手视角（实得 ' + (pr && pr.label) + '）');
+  }
+  /* ② choose 后 lastChoice.predict 必须被填上（对局期） */
+  if (rcF) {
+    stF.currentSide = 'R';
+    const aiG = new TL.HeuristicAI('R', mulberry32(5), 0);
+    const act = aiG.choose(stF);
+    ok(!!act && aiG.lastChoice && 'predict' in aiG.lastChoice && !!aiG.lastChoice.predict,
+       '②choose 后 lastChoice.predict 已填充（' + (act && aiG.lastChoice && aiG.lastChoice.predict && aiG.lastChoice.predict.desc) + '）');
+  }
+  /* ③ 预测不得读暗子身份：暗格身份轮换后，预测结果不变（公开信息恒定） */
+  if (rcF) {
+    const s2 = TL.cloneState(stF);
+    const hid = [...s2.board.cells].filter(c => { const p = s2.cellPiece.get(c); return p && !s2.cellRevealed.get(c); });
+    const old = hid.map(c => s2.cellPiece.get(c));
+    for (let i = 0; i < hid.length; i++) s2.cellPiece.set(hid[i], old[(i + 1) % old.length]);
+    const aiH = new TL.HeuristicAI('B', mulberry32(3), 0);
+    aiH._poolNow = null; aiH._poolNowSt = null;
+    const pr2 = aiH._forecastReply(s2);
+    const aiH0 = new TL.HeuristicAI('B', mulberry32(3), 0);
+    aiH0._poolNow = null; aiH0._poolNowSt = null;
+    const pr1 = aiH0._forecastReply(stF);
+    ok(!!pr1 && !!pr2 && pr1.desc === pr2.desc,
+       '③暗子身份轮换后预测结果不变（' + (pr1 && pr1.desc) + ' vs ' + (pr2 && pr2.desc) + '）');
+  }
+}
+
+
+/* ══ 第十九轮：根层 PVS + 预测→决策 ══ */
+{
+  /* 造一个中局局面：定色后走几步真实着法（直接用低预算 choose 推进） */
+  const stM = newState(demoLayout(), 300);
+  initialSetup(stM, mulberry32(1));
+  stM.phase = 'PLAY'; stM.currentSide = 'R';
+  /* 翻明若干格，保证有明子可吃/可被吃 */
+  let rv = 0;
+  for (const [c, p] of stM.cellPiece) {
+    if (p && !isCamp(stM.board, c) && rv < 8) { stM.cellRevealed.set(c, true); rv++; }
+  }
+  /* ── ① _revealExpectedPVS 的「上界 / 精确」语义 ── */
+  const tgt = [...stM.board.cells].find(c => {
+    const p = stM.cellPiece.get(c);
+    return p && !stM.cellRevealed.get(c);
+  });
+  const aiV = new TL.HeuristicAI('R', mulberry32(21), 0);
+  const aRev = { kind: 'reveal', target: tgt };
+  const mkAi = () => {
+    const ai = new TL.HeuristicAI('R', mulberry32(21), 0);
+    ai._deadline = Date.now() + 1e9; ai._nodes = 0; ai._qnodes = 0;
+    ai._world = ai._makeWorld(stM); ai._nodes = 0; ai._qnodes = 0;
+    return ai;
+  };
+  const aiF0 = mkAi();
+  const fullEv = aiF0._revealExpected(stM, 'R', aRev, 2);
+  ok(typeof fullEv === 'number' && isFinite(fullEv),
+     '①前提：全窗口 _revealExpected 返回有限期望（实得 ' + fullEv + '）');
+  if (typeof fullEv === 'number' && isFinite(fullEv)) {
+    /* (a) 窗口远低于真值 → 所有样本 fail-high 为精确值 ⇒ exact 且等于全窗口期望 */
+    const aiL = mkAi();
+    const rvLow = aiL._revealExpectedPVS(stM, 'R', aRev, 2, fullEv - 100);
+    ok(!!rvLow && rvLow.exact === true && Math.abs(rvLow.val - fullEv) < 1e-6,
+       '①a PVS 阈值远低时返回精确期望（' + (rvLow && rvLow.val && rvLow.val.toFixed(4)) + ' vs ' + fullEv.toFixed(4) + '）');
+    /* (b) 窗口远高于真值 → 全样本 fail-low ⇒ exact=false，且返回**上界**（≥ 真值、≤ 窗口） */
+    const aiH = mkAi();
+    const rvHigh = aiH._revealExpectedPVS(stM, 'R', aRev, 2, fullEv + 100);
+    ok(!!rvHigh && rvHigh.exact === false && rvHigh.val >= fullEv - 1e-6 && rvHigh.val <= fullEv + 100 + 1e-6,
+       '①b PVS 阈值远高时返回安全上界（exact=' + (rvHigh && rvHigh.exact) + '，val=' + (rvHigh && rvHigh.val && rvHigh.val.toFixed(2)) + '）');
+    /* (c) 阈值略低于真值：上界平均可能越过阈值 → 必须重搜索回精确值 */
+    const aiM = mkAi();
+    const rvMid = aiM._revealExpectedPVS(stM, 'R', aRev, 2, fullEv - 1e-6);
+    const okMid = !!rvMid && (rvMid.exact === false
+      ? (rvMid.val >= fullEv - 1e-6 && rvMid.val <= fullEv - 1e-6 + 1e-6)
+      : Math.abs(rvMid.val - fullEv) < 1e-6);
+    ok(okMid, '①c 阈值贴边时：要么给出 ≥真值且 ≤阈值 的上界，要么重搜得到精确值（exact=' + (rvMid && rvMid.exact) + '，val=' + (rvMid && rvMid.val && rvMid.val.toFixed(2)) + '）');
+  }
+
+  /* ── ② 根层 PVS 与全窗口搜索等价：最优分相同、最优候选在全窗口下也最优 ── */
+  const runRank = (pvs, rev) => {
+    const ai = new TL.HeuristicAI('R', mulberry32(77), 0);
+    ai._deadline = Date.now() + 1e9; ai._nodes = 0; ai._qnodes = 0;
+    ai._world = ai._makeWorld(stM);
+    const base = ai._world ? ai._applyWorld(stM, ai._world) : stM;
+    ai._nodes = 0; ai._qnodes = 0;
+    let cands = ai._candidates(base, 'R', 2, true, null);
+    if (rev) cands = cands.slice().reverse();
+    ai._nodes = 0; ai._qnodes = 0; ai._poolNow = null; ai._poolNowSt = null; ai._predCache = null;
+    const oldP = TL.W.ROOT_PVS, oldK = TL.W.ROOT_PREDICT_PEN_K;
+    TL.W.ROOT_PVS = pvs ? 1 : 0; TL.W.ROOT_PREDICT_PEN_K = 0;
+    let r = [];
+    try { r = ai._rootRank(base, 'R', 2, cands, 0, 0); }
+    finally { TL.W.ROOT_PVS = oldP; TL.W.ROOT_PREDICT_PEN_K = oldK; }
+    return r;
+  };
+  const rOff = runRank(false), rOn = runRank(true);
+  const maxBase = r => r.reduce((m, x) => Math.max(m, x.base), -1e18);
+  const bestKey = r => r.slice().sort((x, y) => y.base - x.base)[0];
+  const mOff = maxBase(rOff), mOn = maxBase(rOn);
+  ok(rOn.length === rOff.length && Math.abs(mOff - mOn) < 1e-6,
+     '②PVS 根层与全窗口的最优分一致（' + mOff.toFixed(4) + ' vs ' + mOn.toFixed(4) + '）');
+  const bk = bestKey(rOn), okKey = bestKey(rOff);
+  const offOfOn = rOff.find(x => TL.HeuristicAI.prototype._actKey(x.a) === TL.HeuristicAI.prototype._actKey(bk.a));
+  ok(!!offOfOn && offOfOn.base >= mOff - 1e-6,
+     '②PVS 选出的候选在全窗口下就是最优（差 ' + (offOfOn ? (mOff - offOfOn.base).toFixed(6) : 'n/a') + '）');
+  ok(!rOn.some(x => x.exact === false && x.base > mOn + 1e-9),
+     '②PVS 的 fail-low 上界都 ≤ 已确证最优');
+  ok(rOn.some(x => x.exact === false) || rOn.length <= 1,
+     '②PVS 确实产生了 fail-low 上界候选（非全部全窗口重搜）');
+  /* ②' 把候选顺序倒过来（真最优排后面）⇒ PVS 必须对 fail-high 候选全窗口重搜，
+   *   否则它会停留在空窗口下界/被误标为 bound，最优分会与全窗口不一致。 */
+  const rOnRev = runRank(true, true);
+  const mRev = maxBase(rOnRev);
+  ok(rOnRev.length === rOff.length && Math.abs(mOff - mRev) < 1e-6,
+     '②PVS 乱序候选（最优在末尾）仍得到与全窗口一致的最优分（' + mOff.toFixed(4) + ' vs ' + mRev.toFixed(4) + '）');
+  const bestRev = rOnRev.slice().sort((x, y) => y.base - x.base)[0];
+  const offRev = rOff.find(x => TL.HeuristicAI.prototype._actKey(x.a) === TL.HeuristicAI.prototype._actKey(bestRev.a));
+  ok(bestRev.exact === true && !!offRev && offRev.base >= mOff - 1e-6,
+     '②PVS 乱序时最优候选经重搜标记为精确且确为全局最优（exact=' + bestRev.exact + '）');
+
+  /* ── ③ 预测→决策：_forecastCap / _predictPenalty 与根层扣分 ── */
+  let stC = null, redC = null, blueC = null;
+  for (let seed = 1; seed < 80 && !redC; seed++) {
+    const s2 = newState(demoLayout(), 300);
+    initialSetup(s2, mulberry32(seed));
+    for (const [c, p] of s2.cellPiece) {
+      if (!p || isCamp(s2.board, c) || !TL.isMovable(p) || TL.isMine(p) || TL.isFlag(p)) continue;
+      for (const nb of s2.board.roads.get(c) || []) {
+        if (isCamp(s2.board, nb)) continue;
+        const q = s2.cellPiece.get(nb);
+        if (!q || q.side === p.side || TL.isFlag(q) || TL.isMine(q)) continue;
+        if (combat(p, q) === 'A') { redC = c; blueC = nb; stC = s2; break; }
+      }
+      if (redC) break;
+    }
+  }
+  ok(!!redC, '③前提：找到相邻异色且红可吃蓝的局面');
+  if (redC) {
+    stC.phase = 'PLAY'; stC.currentSide = 'R';
+    stC.cellRevealed.set(redC, true); stC.cellRevealed.set(blueC, true);
+    const aiC = new TL.HeuristicAI('B', mulberry32(9), 0);
+    const cp = aiC._forecastCap(stC);
+    const [bx, by] = TL.unK(blueC);
+    ok(!!cp && cp.cap === true && cp.desc.endsWith('→(' + bx + ',' + by + ')'),
+       '③_forecastCap 找到红方吃蓝子的回应（' + (cp && cp.desc) + '）');
+    /* 再翻明若干蓝子（避开红方还能吃到的格子）⇒ 蓝方有自己的着法可选 */
+    const stP = TL.cloneState(stC);
+    const redCapTargets = (sx) => legalActions(sx, 'R')
+      .filter(a => a.kind === 'move' && sx.cellPiece.get(a.dst)
+        && sx.cellPiece.get(a.dst).side === 'B' && sx.cellRevealed.get(a.dst))
+      .map(a => a.dst);
+    for (const [c, q] of stP.cellPiece) {
+      if (stP.cellRevealed.get(c) || !q || q.side !== 'B' || c === blueC || isCamp(stP.board, c)) continue;
+      stP.cellRevealed.set(c, true);
+      const tg = redCapTargets(stP);
+      if (tg.some(x => x !== blueC) || !tg.includes(blueC)) stP.cellRevealed.set(c, false);
+      let nb = 0;
+      for (const c3 of stP.board.cells) {
+        const p3 = stP.cellPiece.get(c3);
+        if (p3 && p3.side === 'B' && p3.side === 'B' && !p3.isMine && stP.cellRevealed.get(c3) && c3 !== blueC) nb++;
+      }
+      if (nb >= 3) break;
+    }
+    stP.currentSide = 'B';
+    const aiB = new TL.HeuristicAI('B', mulberry32(9), 0);
+    const bActs = legalActions(stP, 'B');
+    const hang = bActs.find(a => a.kind === 'move' && a.src !== blueC && stP.cellPiece.get(a.src)
+      && stP.cellPiece.get(a.src).side === 'B' && stP.cellRevealed.get(a.src));
+    const oldK = TL.W.ROOT_PREDICT_PEN_K, oldCap = TL.W.ROOT_PREDICT_PEN_CAP;
+    if (hang) {
+      TL.W.ROOT_PREDICT_PEN_K = 1; TL.W.ROOT_PREDICT_PEN_CAP = 30;
+      aiB._predCache = null;
+      const pen = aiB._predictPenalty(stP, 'B', hang);
+      const victim = stP.cellPiece.get(blueC);
+      const expect = Math.min(30, aiB._hval(victim.rank));
+      ok(pen > 0 && Math.abs(pen - expect) < 1e-6,
+         '③不挪开被吃子 ⇒ 预测扣分 = 被吃子子力（' + pen.toFixed(3) + ' vs ' + expect.toFixed(3) + '）');
+      TL.W.ROOT_PREDICT_PEN_K = 0; aiB._predCache = null;
+      ok(aiB._predictPenalty(stP, 'B', hang) === 0, '③K=0 时预测扣分为 0（开关有效）');
+      /* 根层：K=1 时该候选 base 精确减少 pen（预测确实进入决策评分） */
+      const baseOf = (k) => {
+        const ai = new TL.HeuristicAI('B', mulberry32(9), 0);
+        ai._deadline = Date.now() + 1e9; ai._nodes = 0; ai._qnodes = 0;
+        ai._world = ai._makeWorld(stP);
+        const b2 = ai._world ? ai._applyWorld(stP, ai._world) : stP;
+        const cs = ai._candidates(b2, 'B', 1, true, null);
+        ai._nodes = 0; ai._qnodes = 0; ai._poolNow = null; ai._poolNowSt = null; ai._predCache = null;
+        TL.W.ROOT_PVS = 0; TL.W.ROOT_PREDICT_PEN_K = k; TL.W.ROOT_PREDICT_PEN_CAP = 30;
+        let rr = [];
+        try { rr = ai._rootRank(b2, 'B', 1, cs, 0, 0); } finally { TL.W.ROOT_PVS = 1; }
+        const hk = TL.HeuristicAI.prototype._actKey(hang);
+        const hit = rr.find(x => TL.HeuristicAI.prototype._actKey(x.a) === hk);
+        return hit ? hit.base : null;
+      };
+      const b0 = baseOf(0), b1 = baseOf(1);
+      const pen2 = Math.min(30, aiB._hval(stP.cellPiece.get(blueC).rank));
+      ok(b0 !== null && b1 !== null && Math.abs((b0 - b1) - pen2) < 1e-6,
+         '③根层：挂子候选的 base 恰好多扣了 pen（' + ((b0 - b1)).toFixed(3) + ' vs ' + pen2.toFixed(3) + '）');
+    } else ok(false, '③前提：蓝方有非被吃子的走法');
+    TL.W.ROOT_PREDICT_PEN_K = oldK; TL.W.ROOT_PREDICT_PEN_CAP = oldCap;
+    TL.W.ROOT_PVS = 1;
+  }
+}
+
+
+/* ══ 第二十轮：开局抢营 + 雷/旗旁营 + 营位交接（用户截图第 39 步）══ */
+{
+  /* 编制自洽夹具：按 PIECE_SETUP 铺满暗子，hiddenPool 严格 exact（避免 Boolean 假象）。
+   *   复现截图：蓝军旗 (1,1)、蓝地雷 (4,3)、蓝团长 (1,4)；红旅长 (3,2)、
+   *   红师长 (4,2)、红连长 (2,3) 中营；旗侧营 (1,2) 与雷侧营 (3,4) 皆空。 */
+  const mkShot = () => {
+    const st = newState(demoLayout(), 300);
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    st.phase = 'PLAY'; st.currentSide = 'R';
+    const rev = [
+      ['3,2','R','旅长'], ['4,2','R','师长'], ['2,3','R','连长'], ['0,5','R','营长'],
+      ['1,1','B','军旗'], ['4,3','B','地雷'], ['1,4','B','团长'], ['1,7','B','旅长'],
+      ['3,9','B','排长'], ['1,9','B','工兵'],
+    ];
+    const empty = new Set(['2,2','2,1','1,3','3,3','0,2','2,4','3,4','1,5','3,5']);
+    for (const [c, side, rank] of rev) { st.cellPiece.set(c, P(side, rank)); st.cellRevealed.set(c, true); }
+    const pool = [];
+    for (const side of ['R', 'B']) for (const [rank, n] of TL.PIECE_SETUP) {
+      const left = n - rev.filter(([, s2, r2]) => s2 === side && r2 === rank).length;
+      for (let i = 0; i < left; i++) pool.push(P(side, rank));
+    }
+    const rng = mulberry32(7);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const t = pool[i]; pool[i] = pool[j]; pool[j] = t;
+    }
+    let k = 0;
+    for (const c of st.board.cells) {
+      if (!st.cellPiece.get(c) && !empty.has(c)) st.cellPiece.set(c, pool[k++]);
+    }
+    return st;
+  };
+  const stS = mkShot();
+  const aiS = new TL.HeuristicAI('R', mulberry32(7), 0);
+  const step = { kind: 'move', src: '3,2', dst: '2,1' };   // 旅长让出边营、向旗侧营 (1,2) 推进
+  const grab = { kind: 'move', src: '2,3', dst: '3,4' };   // 连长离中营占雷侧营 (3,4)
+
+  ok(TL.hiddenPool(stS).exact && legalActions(stS, 'R').some(a => a.src === '3,2' && a.dst === '2,1'),
+     '①前提：截图夹具编制自洽，且旅长(3,2)→(2,1)合法');
+  const csFlag = aiS._campStrategic(stS, '1,2', 'R');
+  const csMine = aiS._campStrategic(stS, '3,4', 'R');
+  ok(csFlag.flag === 1 && csFlag.val === TL.W.ROOT_CAMP_FLAG_BIAS,
+     '①旗侧营 (1,2) 战略价值正确（flag=' + csFlag.flag + ' val=' + csFlag.val + '）');
+  ok(csMine.mine === 1 && csMine.val === TL.W.ROOT_CAMP_MINE_BIAS,
+     '①雷侧营 (3,4) 战略价值正确（mine=' + csMine.mine + ' val=' + csMine.val + '）');
+  const stNoH = TL.cloneState(stS);
+  stNoH.cellPiece.set('3,2', P('R', '排长'));   // 去掉 (2,3) 旁唯一更大的己方明子
+  ok(aiS._campHandoff(stS, '3,2', 'R', stS.cellPiece.get('3,2')) === true
+     && aiS._campHandoff(stNoH, '2,3', 'R', stNoH.cellPiece.get('2,3')) === false,
+     '②让营交接：旅长(3,2)旁有更大师长(4,2)，中营旁无更大己方明子时不触发');
+  ok(aiS._isCenterCamp('2,3') && aiS._isCenterCamp('2,8') && !aiS._isCenterCamp('3,2'),
+     '②中营判定 (2,3)/(2,8) 正确');
+
+  /* ③ 动作标签如实反映抢营目的 */
+  ok(aiS._actionTag(stS, step).label === '让营抢营',
+     '③旅长让营抢营标签（实得 ' + aiS._actionTag(stS, step).label + '）');
+  ok(aiS._actionTag(stS, grab).label === '抢营升级',
+     '③占雷侧营标签为「抢营升级」（实得 ' + aiS._actionTag(stS, grab).label + '）');
+  const plainGrab = { kind: 'move', src: '3,3', dst: '3,4' };  // 营外一步占雷侧空营
+  const stPlain = TL.cloneState(stS);
+  stPlain.cellPiece.set('3,3', P('R', '排长')); stPlain.cellRevealed.set('3,3', true);
+  ok(aiS._actionTag(stPlain, plainGrab).label === '占雷侧营',
+     '③营外进雷侧营贴「占雷侧营」（实得 ' + aiS._actionTag(stPlain, plainGrab).label + '）');
+
+  /* ④ 有目的升级豁免互跳罚 / 离营无目标罚；开关置 0 时罚分回来 */
+  const sGrab = aiS._scorePlainMove(stS, grab, 'R');
+  const ctx = { hunger: 0, probe: 0, march: null };
+  const eStep = aiS._rootExtra(stS, 'R', step, ctx);
+  const eGrab = aiS._rootExtra(stS, 'R', grab, ctx);
+  ok(sGrab > -30 && eStep > 40 && eGrab > 40,
+     '④雷/旗旁营与让营交接不再吃互跳/离营重罚（plain=' + sGrab.toFixed(1) +
+     ' rootExtra step=' + eStep.toFixed(1) + ' grab=' + eGrab.toFixed(1) + '）');
+  const keys = ['ROOT_CAMP_FLAG_BIAS','ROOT_CAMP_MINE_BIAS','ROOT_CAMP_HANDOFF',
+                'ROOT_CAMP_SWITCH_BIAS','ROOT_CAMP_BIG_FIT','ROOT_CAMP_OPENING'];
+  const oldW = keys.map(k => TL.W[k]);
+  for (const k of keys) TL.W[k] = 0;
+  const eOff = aiS._rootExtra(stS, 'R', step, ctx);
+  keys.forEach((k, i) => { TL.W[k] = oldW[i]; });
+  ok(eOff < eStep - 40,
+     '④根层抢营偏置可整体关闭（ON ' + eStep.toFixed(1) + ' → OFF ' + eOff.toFixed(1) + '）');
+
+  /* ⑤ 候选桶保留营位交接步（旧版营→营/离营交接会被挤掉） */
+  ok(aiS._candidates(stS, 'R', 2, true, null).some(a => a.src === '3,2' && a.dst === '2,1'),
+     '⑤让营抢营着法进入根候选');
+
+  /* ⑥ 真实选着：旅长(3,2)主动让营并向旗侧营推进（而非空翻） */
+  const stChoose = mkShot();
+  const aiChoose = new TL.HeuristicAI('R', mulberry32(7), 0);
+  const act = aiChoose.choose(stChoose);
+  ok(!!act && act.kind === 'move' && act.src === '3,2'
+     && aiChoose.lastChoice && aiChoose.lastChoice.label === '让营抢营',
+     '⑥choose 实际选中旅长(3,2)让营抢营（实得 ' +
+     (act && (act.kind === 'reveal' ? '翻' + act.target : act.src + '>' + act.dst)) +
+     ' / ' + (aiChoose.lastChoice && aiChoose.lastChoice.label) + '）');
+
+  /* ⑦ 纯公开信息：暗格身份轮换不改变抢营评分（不得读暗子） */
+  const stRot = TL.cloneState(stS);
+  const hid = [...stRot.board.cells].filter(c => {
+    const q = stRot.cellPiece.get(c); return q && !stRot.cellRevealed.get(c);
+  });
+  const orig = hid.map(c => stRot.cellPiece.get(c));
+  for (let i = 0; i < hid.length; i++) stRot.cellPiece.set(hid[i], orig[(i + 1) % orig.length]);
+  ok(JSON.stringify(aiS._campStrategic(stRot, '1,2', 'R')) === JSON.stringify(csFlag)
+     && Math.abs(aiS._rootExtra(stRot, 'R', step, ctx) - eStep) < 1e-9,
+     '⑦暗子身份轮换后抢营评分不变（无开图）');
+}
+
+/* ══ 第二十一轮：未入营大子旁慎翻 + 敌炸弹清零后司令出击 + 暗子概率推算 ══ */
+{
+  /* 编制严格自洽夹具：明子 + 暗格铺满，其余全部记入 st.dead ⇒ hiddenPool.exact=true */
+  const lay21 = demoLayout();
+  const board21 = newState(lay21, 300).board;
+  const camp21 = board21.campCells;
+  const mkExact = (rev, dark) => {
+    const st = newState(lay21, 300);
+    st.phase = 'PLAY'; st.currentSide = 'R'; st.dead = [];
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    for (const [c, side, rank] of rev) { st.cellPiece.set(c, P(side, rank)); st.cellRevealed.set(c, true); }
+    for (const [c, side, rank] of dark) { st.cellPiece.set(c, P(side, rank)); st.cellRevealed.set(c, false); }
+    const used = {};
+    for (const p of st.cellPiece.values()) {
+      if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    }
+    for (const side of ['R', 'B']) for (const [rank, n] of TL.PIECE_SETUP) {
+      for (let i = (used[side + '|' + rank] || 0); i < n; i++) st.dead.push([side, rank]);
+    }
+    return st;
+  };
+  const rev21 = [
+    ['2,10', 'R', '司令'], ['0,8', 'R', '军长'],
+    ['0,1', 'B', '军旗'], ['4,3', 'B', '地雷'], ['0,4', 'B', '工兵'], ['4,8', 'B', '师长'],
+  ];
+  const dark21 = [];
+  {
+    const pool = [];
+    for (const side of ['R', 'B']) for (const [rank, n] of TL.PIECE_SETUP) {
+      const left = n - rev21.filter(([, s, r]) => s === side && r === rank).length;
+      for (let i = 0; i < left; i++) pool.push(P(side, rank));
+    }
+    const rng = mulberry32(21);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const revSet = new Set(rev21.map(x => x[0]));
+    let k = 0;
+    for (const c of board21.cells) {                  // 字符串键 "x,y"，与 cellPiece/campCells 同源
+      if (revSet.has(c) || camp21.has(c)) continue;   // 行营开局为空，不铺暗子
+      const q = pool[k++];
+      dark21.push([c, q.side, q.rank]);
+    }
+  }
+  const mk21 = () => mkExact(rev21, dark21);
+  const st21 = mk21();
+  const ai21 = new TL.HeuristicAI('R', mulberry32(21), 0);
+  const reveal = { kind: 'reveal', target: '3,10' };   // 紧邻未入营红司令 (2,10)
+  const ctx21 = { hunger: 0, probe: 0, march: null };
+
+  ok(TL.hiddenPool(st21).exact && TL.bombStatus(st21, 'B').hidden === 2
+     && ai21._exposedBigAdjacent(st21, '3,10', 'R'),
+     '①前提：编制自洽，敌暗炸弹 2 枚未翻，翻格紧邻未入营红司令');
+
+  /* ① 暗子身份概率推算：纯公开、归一、与炸弹账本一致 */
+  const bel21 = TL.hiddenBelief(st21);
+  const sumP = S => bel21.perSide[S].list.reduce((a, x) => a + x.prob, 0);
+  const bRow = bel21.perSide.B.list.find(x => x.rank === BOMB);
+  ok(bel21.exact && Math.abs(sumP('R') - 1) < 1e-9 && Math.abs(sumP('B') - 1) < 1e-9
+     && bRow && bRow.count === 2 && Math.abs(bRow.prob - 2 / bel21.perSide.B.n) < 1e-9,
+     '①暗子概率归一且与公开炸弹账本一致（敌暗 ' + bel21.perSide.B.n + ' 张，炸弹 ' + (bRow && bRow.count) + '）');
+
+  const stRot21 = TL.cloneState(st21);
+  const h21 = [...stRot21.board.cells].filter(c => stRot21.cellPiece.get(c) && !stRot21.cellRevealed.get(c));
+  const o21 = h21.map(c => stRot21.cellPiece.get(c));
+  for (let i = 0; i < h21.length; i++) stRot21.cellPiece.set(h21[i], o21[(i + 1) % o21.length]);
+  ok(JSON.stringify(TL.hiddenBelief(stRot21).perSide) === JSON.stringify(bel21.perSide),
+     '①暗格身份轮换不改变概率分布（无开图）');
+
+  /* ② 未入营大子旁慎翻：标签 + 根层风险罚 + 入营豁免 */
+  ok(ai21._actionTag(st21, reveal).label === '大子旁慎翻',
+     '②大子旁翻格贴「大子旁慎翻」（实得 ' + ai21._actionTag(st21, reveal).label + '）');
+  const eBig = ai21._rootExtra(st21, 'R', reveal, ctx21);
+  const vBig = ai21._scoreReveal(st21, '3,10', 'R');
+  const kExp = TL.W.ROOT_BIG_EXPOSED_BOMB_PEN, kRev = TL.W.REVEAL_BIG_EXPOSED_PEN;
+  TL.W.ROOT_BIG_EXPOSED_BOMB_PEN = 0; TL.W.REVEAL_BIG_EXPOSED_PEN = 0;
+  const eBigOff = ai21._rootExtra(st21, 'R', reveal, ctx21);
+  const vBigOff = ai21._scoreReveal(st21, '3,10', 'R');
+  TL.W.ROOT_BIG_EXPOSED_BOMB_PEN = kExp; TL.W.REVEAL_BIG_EXPOSED_PEN = kRev;
+  ok(eBigOff - eBig > 25 && vBigOff - vBig > 15,
+     '②关掉暴露风险开关后大子旁翻格明显变好（rootExtra ' + eBig.toFixed(1) + '→' +
+     eBigOff.toFixed(1) + '，scoreReveal ' + vBig.toFixed(1) + '→' + vBigOff.toFixed(1) + '）');
+  const stCampBig = mkExact([...rev21.filter(x => x[0] !== '2,10'), ['3,9', 'R', '司令']], dark21.filter(x => x[0] !== '3,9'));
+  ok(!ai21._exposedBigAdjacent(stCampBig, '3,10', 'R')
+     && ai21._actionTag(stCampBig, reveal).label !== '大子旁慎翻',
+     '②大子已入行营（不可被吃）时不再触发慎翻');
+  ok(Math.abs(ai21._rootExtra(stRot21, 'R', reveal, ctx21) - eBig) < 1e-9,
+     '②暗格身份轮换后翻格风险分不变');
+
+  /* ③ 残局只剩几张暗子：身份概率收敛 + 翻格炸弹风险放大 */
+  const endRev = [...rev21];
+  const endDark = [
+    ['3,10', 'B', BOMB], ['2,11', 'B', BOMB], ['4,10', 'B', MINE],
+  ];
+  const stEnd = mkExact(endRev, endDark);
+  const belEnd = TL.hiddenBelief(stEnd);
+  ok(belEnd.exact && belEnd.perSide.B.n === 3 && belEnd.perSide.B.top.rank === BOMB
+     && Math.abs(belEnd.perSide.B.top.prob - 2 / 3) < 1e-9
+     && TL.bombStatus(stEnd, 'B').hidden === 2,
+     '③残局只剩 3 张暗子时概率收敛到 2/3 炸弹（确定性推算）');
+  const expoPen = s => {
+    const on = ai21._rootExtra(s, 'R', reveal, ctx21);
+    TL.W.ROOT_BIG_EXPOSED_BOMB_PEN = 0;
+    const off = ai21._rootExtra(s, 'R', reveal, ctx21);
+    TL.W.ROOT_BIG_EXPOSED_BOMB_PEN = kExp;
+    return off - on;
+  };
+  ok(ai21._bombRisk(stEnd, 'R').pBomb > ai21._bombRisk(st21, 'R').pBomb * 5
+     && expoPen(stEnd) > expoPen(st21) + 15,
+     '③暗子越少，大子旁翻出炸弹的风险罚越重（' + expoPen(st21).toFixed(1) + '→' +
+     expoPen(stEnd).toFixed(1) + '）');
+
+  /* ④ 敌炸弹全翻明 / 全灭 ⇒ 不再慎翻，司令主动出击 */
+  const stKnown = TL.cloneState(st21);
+  let shown = 0;
+  for (const [c, p] of stKnown.cellPiece) {
+    if (p && p.side === 'B' && TL.isBomb(p) && !stKnown.cellRevealed.get(c)) {
+      stKnown.cellRevealed.set(c, true); shown++;
+    }
+  }
+  const bsKnown = TL.bombStatus(stKnown, 'B');
+  ok(shown === 2 && bsKnown.hidden === 0 && bsKnown.visible === 2 && !bsKnown.wiped
+     && ai21._actionTag(stKnown, reveal).label !== '大子旁慎翻'
+     && ai21._rootExtra(stKnown, 'R', reveal, ctx21) > eBig + 25,
+     '④敌炸弹全部翻明后「慎翻」罚消失（' + eBig.toFixed(1) + '→' +
+     ai21._rootExtra(stKnown, 'R', reveal, ctx21).toFixed(1) + '）');
+  const stWiped = TL.cloneState(stKnown);
+  for (const [c, p] of stWiped.cellPiece) {
+    if (p && p.side === 'B' && TL.isBomb(p)) { stWiped.cellPiece.set(c, null); stWiped.dead.push(['B', p.rank]); }
+  }
+  const sortie = { kind: 'move', src: '2,10', dst: '2,9' };  // 红司令向蓝明子逼近
+  ok(TL.bombStatus(stWiped, 'B').wiped && ai21._marshalSortie(stWiped, sortie, 'R')
+     && ai21._actionTag(stWiped, sortie).label === '司令出击',
+     '⑤敌炸弹全灭后红司令逼近贴「司令出击」（实得 ' + ai21._actionTag(stWiped, sortie).label + '）');
+  const eSort = ai21._rootExtra(stWiped, 'R', sortie, ctx21);
+  const kSort = TL.W.ROOT_MARSHAL_SORTIE;
+  TL.W.ROOT_MARSHAL_SORTIE = 0;
+  const eSortOff = ai21._rootExtra(stWiped, 'R', sortie, ctx21);
+  TL.W.ROOT_MARSHAL_SORTIE = kSort;
+  ok(eSort - eSortOff >= 50,
+     '⑤出击开关对全灭局面的加分可整体关闭（ON ' + eSort.toFixed(1) + ' → OFF ' + eSortOff.toFixed(1) + '）');
+  const mkMarshalCamp = wiped => {
+    const s = mkExact([...rev21.filter(x => x[0] !== '2,10'), ['3,9', 'R', '司令']],
+      dark21.filter(x => x[0] !== '3,9'));
+    if (wiped) for (const [c, p] of [...s.cellPiece]) {
+      if (p && p.side === 'B' && TL.isBomb(p)) { s.cellPiece.set(c, null); s.dead.push(['B', p.rank]); }
+    }
+    return s;
+  };
+  const leave = { kind: 'move', src: '3,9', dst: '4,9' };   // 红司令出营向蓝明师长 (4,8) 逼近
+  ok(ai21._scorePlainMove(mkMarshalCamp(true), leave, 'R')
+     > ai21._scorePlainMove(mkMarshalCamp(false), leave, 'R') + 40,
+     '⑤敌炸弹全灭时豁免「大子离营逛街」罚，主动出击不再被压住');
+}
+
+/* ══ 第二十二轮：行营炸弹绝不换小子 + 开局抢营/安全吃子优先（用户截图第 30 步）══ */
+{
+  const board22 = newState(demoLayout(), 300).board;
+  const mk22 = () => {
+    const st = newState(demoLayout(), 300);
+    st.phase = 'PLAY'; st.currentSide = 'R'; st.dead = [];
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    const rev = [
+      ['0,10', 'R', BOMB], ['3,9', 'R', BOMB], ['4,10', 'R', '营长'], ['1,8', 'R', '师长'],
+      ['1,2', 'R', '司令'], ['4,2', 'R', '连长'],
+      ['2,10', 'B', '排长'], ['1,9', 'B', '旅长'], ['3,8', 'B', '团长'], ['4,5', 'B', '排长'],
+      ['3,4', 'B', '工兵'], ['2,3', 'B', '营长'], ['3,2', 'B', '工兵'], ['3,1', 'B', '营长'],
+      ['4,1', 'B', MINE],
+    ];
+    for (const [c, s, r] of rev) { st.cellPiece.set(c, P(s, r)); st.cellRevealed.set(c, true); }
+    const used = {};
+    for (const p of st.cellPiece.values()) {
+      if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    }
+    const darkPool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) {
+      let left = n - (used[s + '|' + r] || 0);
+      if ((s === 'B' && r === '排长') || (s === 'R' && r === '旅长') || (s === 'B' && r === MINE)) left--;
+      for (let i = 0; i < left; i++) darkPool.push(P(s, r));
+    }
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) {
+      const onBoard = (used[s + '|' + r] || 0) + darkPool.filter(q => q.side === s && q.rank === r).length;
+      for (let i = onBoard; i < n; i++) st.dead.push([s, r]);
+    }
+    const rng = mulberry32(30);
+    for (let i = darkPool.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [darkPool[i], darkPool[j]] = [darkPool[j], darkPool[i]];
+    }
+    let k = 0;
+    for (const c of st.board.cells) {
+      if (!st.cellPiece.get(c) && !st.board.campCells.has(c)) st.cellPiece.set(c, darkPool[k++]);
+    }
+    return st;
+  };
+  const st22 = mk22();
+  const ai22 = new TL.HeuristicAI('R', mulberry32(22), 0);
+  const waste = { kind: 'move', src: '3,9', dst: '2,10' };   // 行营炸弹炸蓝排长
+  const ctx22 = { hunger: 0, probe: 0, march: null };
+
+  ok(TL.hiddenPool(st22).exact && isCamp(st22.board, '3,9')
+     && legalActions(st22, 'R').some(a => a.src === '3,9' && a.dst === '2,10'),
+     '①前提：截图局面编制自洽，(3,9) 是行营且炸弹炸排长合法');
+  ok(ai22._actionTag(st22, waste).label === '炸弹误用'
+     && ai22._scoreCombat(st22, P('R', BOMB), P('B', '排长'), 'R', '3,9', '2,10') < -150,
+     '②行营炸弹换排长贴「炸弹误用」且动作分重罚（' +
+     ai22._scoreCombat(st22, P('R', BOMB), P('B', '排长'), 'R', '3,9', '2,10').toFixed(1) + '）');
+  const eWaste = ai22._rootExtra(st22, 'R', waste, ctx22);
+  const kW = TL.W.ROOT_BOMB_WASTE_PEN, kCW = TL.W.BOMB_CAMP_WASTE_PEN;
+  TL.W.ROOT_BOMB_WASTE_PEN = 0; TL.W.BOMB_CAMP_WASTE_PEN = 0;
+  const eWasteOff = ai22._rootExtra(st22, 'R', waste, ctx22);
+  TL.W.ROOT_BOMB_WASTE_PEN = kW; TL.W.BOMB_CAMP_WASTE_PEN = kCW;
+  ok(eWasteOff - eWaste > 150,
+     '②根层硬罚开关有效（ON ' + eWaste.toFixed(1) + ' → OFF ' + eWasteOff.toFixed(1) + '）');
+
+  /* ③ 真正值得的目标不受误用罚：炸弹换军长/司令/师长、拆敌炸弹、炸雷 */
+  const stTop = TL.cloneState(st22);
+  stTop.cellPiece.set('2,10', P('B', '军长'));
+  ok(ai22._scoreCombat(stTop, P('R', BOMB), P('B', '军长'), 'R', '3,9', '2,10') > 100
+     && ai22._actionTag(stTop, waste).label !== '炸弹误用',
+     '③炸弹炸军长不受误用罚，仍是正收益好棋');
+  const stDiv = TL.cloneState(st22);
+  stDiv.cellPiece.set('2,10', P('B', '师长'));
+  ok(ai22._scoreCombat(stDiv, P('R', BOMB), P('B', '师长'), 'R', '3,9', '2,10') > 100
+     && ai22._actionTag(stDiv, waste).label !== '炸弹误用',
+     '③炸弹兑师长(500)仍划算，不破坏「炸雷<兑师长」契约');
+  const stBombTgt = TL.cloneState(st22);
+  stBombTgt.cellPiece.set('2,10', P('B', BOMB));
+  ok(ai22._actionTag(stBombTgt, waste).label === '换子',
+     '③炸弹换敌炸弹属拆威胁，不误判为浪费');
+  const stMineTgt = TL.cloneState(st22);
+  stMineTgt.cellPiece.set('2,10', P('B', MINE));
+  ok(ai22._scoreCombat(stMineTgt, P('R', BOMB), P('B', MINE), 'R', '3,9', '2,10') > 0,
+     '③炸弹炸明雷路径保持有效');
+
+  /* ④ 真实选着：绝不炸排长，优先抢营或安全吃子 */
+  const act22 = ai22.choose(mk22());
+  const lab22 = ai22.lastChoice && ai22.lastChoice.label;
+  ok(!!act22 && !(act22.src === '3,9' && act22.dst === '2,10')
+     && /营|吃子|拆炸弹/.test(lab22 || ''),
+     '④实际选着避开炸弹换排长，优先抢营/安全吃子（实得 ' +
+     (act22 && (act22.kind === 'reveal' ? '翻' + act22.target : act22.src + '>' + act22.dst)) +
+     ' / ' + lab22 + '）');
+
+  /* ⑤ 纯公开信息：暗格身份轮换不改变炸弹误用罚 */
+  const stRot22 = TL.cloneState(st22);
+  const h22 = [...stRot22.board.cells].filter(c => stRot22.cellPiece.get(c) && !stRot22.cellRevealed.get(c));
+  const o22 = h22.map(c => stRot22.cellPiece.get(c));
+  for (let i = 0; i < h22.length; i++) stRot22.cellPiece.set(h22[i], o22[(i + 1) % o22.length]);
+  ok(Math.abs(ai22._rootExtra(stRot22, 'R', waste, ctx22) - eWaste) < 1e-9,
+     '⑤暗格身份轮换后炸弹误用罚不变（无开图）');
 }
 
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');

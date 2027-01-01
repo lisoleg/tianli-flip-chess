@@ -8,9 +8,9 @@
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
 body{
-  background:#101114;
+  background:#332e24;
   font-family:"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei","Hiragino Sans GB",system-ui,sans-serif;
-  /*fb*/color:#e9e9ec;
+  /*fb*/color:#f2f0e8;
   color:var(--text);
   display:flex;align-items:center;justify-content:center;
   overflow:hidden;
@@ -19,31 +19,30 @@ body{
 :root{
   /* 实际值由 JS 按容器精确计算（见 layout()），这里是兜底 */
   --cw:60px;
-  --ch:52px;
-  --bg:#191a1e;
-  --panel:#232428;
-  --panel-hi:#2c2d32;
-  --cell-a:#63646c;
-  --cell-b:#4a4b52;
-  --cell-bd:#75767e;
-  --road:#8b7f66;   /* 公路：细线（慢行） */
-  --rail:#141519;   /* 铁路：粗黑线（快行） */
+  --ch:44px;
+  --bg:#464137;
+  --panel:#353a40;
+  --panel-hi:#4c5259;
+  --cell-a:#8c8f8f;
+  --cell-b:#5f6363;
+  --cell-bd:#a6aaaa;
+  --road:#4b5258;   /* 公路：深灰细线（慢行） */
+  --rail:#f5961f;   /* 铁路：橙黑斜纹路障（快行） */
   --gold:#f2c14e;
-  --red-a:#dc6256;
-  --red-b:#97312b;
-  --blue-a:#5b92e6;
-  --blue-b:#284fa2;
-  --text:#e9e9ec;
-  --dim:#8d8e96;
+  --red-a:#e0523c;
+  --red-b:#972a20;
+  --blue-a:#258be0;
+  --blue-b:#1252a8;
+  --text:#f2f0e8;
+  --dim:#b0aa99;
 }
 
-/* ══════════ 手机外壳 ══════════ */
+/* ══════════ 手机外壳（参照翻翻棋手游：暗橄榄棕底 + 深蓝灰棋盘） ══════════ */
 .phone{
   width:100%;max-width:460px;height:100%;
   max-height:100vh;
-  max-height:100vh;
   display:flex;flex-direction:column;
-  background:linear-gradient(180deg,#202126 0%,#191a1e 45%,#141518 100%);
+  background:linear-gradient(180deg,#4b463c 0%,#413c33 55%,#363129 100%);
   overflow:hidden;
   position:relative;
 }
@@ -63,39 +62,50 @@ body{
   .phone{border-radius:14px;box-shadow:0 18px 50px rgba(0,0,0,.65);border:1px solid #2e2f35}
 }
 
-/* ══════════ 玩家栏 ══════════ */
-.hud{flex:0 0 auto;padding:8px 14px 6px;background:linear-gradient(180deg,rgba(0,0,0,.42),rgba(0,0,0,0))}
-.hud.bottom{background:linear-gradient(0deg,rgba(0,0,0,.5),rgba(0,0,0,0));padding:6px 14px 10px}
-.prow{display:flex;align-items:center;gap:9px}
+/* ══════════ 玩家栏（参照图：蓝灰顶栏 / 橙红底栏 + 金边头像 + 12 兵种刻度条） ══════════ */
+.hud{flex:0 0 auto;padding:7px 10px 6px;margin:0;
+  background:linear-gradient(180deg,#3c434a,#262c32);
+  border-bottom:1px solid #9b7b49;
+  box-shadow:0 2px 8px rgba(0,0,0,.45),inset 0 -2px 6px rgba(30,100,190,.16)}
+.hud.bottom{background:linear-gradient(180deg,#c45c2c 0%,#7c3822 42%,#3d251c 100%);
+  padding:6px 10px 7px;margin:0;border-bottom:0;border-top:1px solid #d08b45;
+  box-shadow:0 -2px 10px rgba(0,0,0,.45),inset 0 2px 8px rgba(255,140,60,.20)}
+/* 玩家执蓝 / AI 执红时互换栏底色（定色期归属动态） */
+.hud.bottom.side-blue{background:linear-gradient(180deg,#2f6fb5 0%,#1d3f73 42%,#13233d 100%);
+  border-top-color:#6aa6e0;box-shadow:0 -2px 10px rgba(0,0,0,.45),inset 0 2px 8px rgba(80,160,255,.20)}
+.hud:not(.bottom).side-red{background:linear-gradient(180deg,#8c3a2b 0%,#5a251b 60%,#33160f 100%);
+  box-shadow:0 2px 8px rgba(0,0,0,.45),inset 0 -2px 6px rgba(255,120,70,.16)}
+.hud .pname,.hud .mtitle{color:#f5f2eb}
+.hud .mstep{color:#ffd447}
+.hud .lg .c{color:#f5f5f5}
+.hud .lg .seg{background:linear-gradient(180deg,#e3e5e5,#b8bcbe);box-shadow:inset 0 0 0 1px rgba(0,0,0,.22)}
+.hud .lg .seg.dead{background:#2c3034;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}
+.hud .lg.dim .c{color:#a99b95}
+.prow{display:flex;align-items:center;gap:8px}
 
 .avatar{
-  width:40px;height:46px;border-radius:5px;flex:0 0 auto;
+  width:46px;height:46px;border-radius:4px;flex:0 0 auto;
   position:relative;overflow:hidden;
-  background:linear-gradient(165deg,#5b6472,#2c313a);
-  border:1.5px solid #6e7787;
+  background:linear-gradient(165deg,#5b6472,#232830);
+  border:2px solid #d7a766;
+  box-shadow:0 0 0 1px #6b4b2a,inset 0 0 14px rgba(0,0,0,.45);
 }
-.avatar::before{ /* 头 */
-  content:'';position:absolute;left:50%;top:20%;transform:translateX(-50%);
-  width:15px;height:15px;border-radius:50%;
-  background:linear-gradient(180deg,#d8c0a8,#b79b81);
-}
-.avatar::after{ /* 肩 */
-  content:'';position:absolute;left:50%;bottom:-7px;transform:translateX(-50%);
-  width:27px;height:20px;border-radius:50% 50% 0 0;
-  background:linear-gradient(180deg,#3c4756,#26303c);
-}
-.avatar.enemy{border-color:#3f6bb0;box-shadow:0 0 8px rgba(60,110,200,.35)}   /* AI · 蓝方 */
-.avatar.me   {border-color:#8a4a44;box-shadow:0 0 8px rgba(180,60,50,.35)}    /* 玩家 · 红方 */
+.avatar .avsvg{display:block;width:100%;height:100%}
+.avatar.enemy{border-color:#d7a766;box-shadow:0 0 0 1px #6b4b2a,0 0 9px rgba(60,130,220,.35)}  /* AI · 蓝方 */
+.avatar.me   {border-color:#e5b56e;box-shadow:0 0 0 1px #6b4b2a,0 0 13px rgba(108,240,90,.75)} /* 玩家 · 红方(当前受控) */
 
 .pmeta{min-width:0;flex:1;overflow:hidden}
-.pname{display:flex;align-items:center;gap:5px;font-size:12.5px;color:#dcdce2;font-weight:600;letter-spacing:.2px;
+.pname{display:flex;align-items:center;gap:5px;font-size:13px;color:#f5f2eb;font-weight:700;letter-spacing:.3px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .badge{
-  width:13px;height:15px;flex:0 0 auto;display:inline-block;
+  width:15px;height:18px;flex:0 0 auto;display:inline-block;position:relative;
   clip-path:polygon(50% 0,100% 18%,100% 68%,50% 100%,0 68%,0 18%);
 }
-.badge.red{background:linear-gradient(180deg,#e0574a,#a72c25)}
-.badge.blue{background:linear-gradient(180deg,#4f86de,#2a55a8)}
+.badge::after{content:'★';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  font-size:10px;line-height:1;color:#ffd84d;font-style:normal}
+.badge.red{background:linear-gradient(180deg,#e0574a,#9c2a22)}
+.badge.blue{background:linear-gradient(180deg,#4f93e6,#23509f)}
+.badge.undecided{background:linear-gradient(180deg,#9aa2b5,#4c5466)}  /* 定色期：双方颜色未定 */
 
 .role{
   display:inline-block;margin-left:4px;padding:1.5px 5px;border-radius:4px;
@@ -105,39 +115,51 @@ body{
 .role.ai {background:linear-gradient(180deg,#4f86de,#2a55a8);box-shadow:0 0 4px rgba(80,130,220,.4)}   /* 顶栏 AI */
 .role.me {background:linear-gradient(180deg,#e0574a,#a72c25);box-shadow:0 0 4px rgba(220,90,80,.4)}    /* 底栏 玩家 */
 
-.pmode{text-align:right;flex:0 0 auto;line-height:1.35;white-space:nowrap}
-.mtitle{font-size:11.5px;color:#b9bac2;letter-spacing:.4px}
-.mstep{font-size:12px;/*fb*/color:#f2c14e;
-color:var(--gold);font-weight:700}
+.pmode{text-align:right;flex:0 0 auto;line-height:1.25;white-space:nowrap}
+.mtitle{font-size:12px;color:#f4f2ec;font-weight:700;letter-spacing:.4px;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+.mstep{font-size:13px;/*fb*/color:#f2c14e;
+color:var(--gold);font-weight:800;text-shadow:0 1px 3px rgba(0,0,0,.6)}
 
-/* ── 存量条：每种棋还剩几颗（灰=未翻明 · 彩色=已翻明 · 暗格=已阵亡） ── */
-.legend{display:flex;gap:1px;margin-top:7px;padding:0 1px;align-items:flex-end}
+/* ── 12 兵种存量刻度（仿参考图）：白格=未翻 · 实色格=已翻明 · 灰底×=已阵亡 ── */
+.legend{display:flex;gap:2px;margin-top:6px;padding:0 1px;align-items:flex-end}
 .lg{flex:1 1 0;display:flex;flex-direction:column;align-items:center;gap:3px}
-.lg .c{font-size:10.5px;line-height:1;color:#b6b7bf;font-weight:600}
-.lg .stack{display:flex;flex-direction:column-reverse;gap:2px;min-height:19px}
+.lg .c{font-size:10.5px;line-height:1.15;color:#f5f5f5;font-weight:700;text-align:center;
+  width:100%;border-radius:2px;text-shadow:0 1px 1px rgba(0,0,0,.45)}
+.hud:not(.bottom) .lg .c{background:linear-gradient(180deg,#2c68b8,#1d4a8c)}
+.hud.bottom .lg .c{background:linear-gradient(180deg,#ad3829,#7c241b)}
+.hud.side-none .lg .c{background:linear-gradient(180deg,#4b5464,#333a48)}
+.hud.bottom.side-none{background:linear-gradient(180deg,#49505c 0%,#2e333d 42%,#1b1f26 100%);
+  border-top-color:#6f7787;box-shadow:0 -2px 10px rgba(0,0,0,.45),inset 0 2px 8px rgba(150,160,180,.14)}
+.hud.side-none .legend .seg.rev{background:linear-gradient(180deg,#ead9a8,#a68f58)}
+.lg .stack{display:flex;flex-direction:column-reverse;gap:2px;min-height:33px;justify-content:flex-start}
 .lg .seg{
-  width:7px;height:5px;border-radius:2px;
-  background:linear-gradient(180deg,#9a9ba3,#77787f);          /* 仍在盘上·未翻明 */
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,.10);
+  position:relative;display:block;
+  width:10px;height:9px;border-radius:2px;
+  background:linear-gradient(180deg,#f4f6f6,#d0d5d6);          /* 仍在盘上·未翻明 */
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.28),0 1px 0 rgba(255,255,255,.22);
 }
-.lg .seg.rev.R{background:linear-gradient(180deg,#e0574a,#a72c25)}   /* 已翻明·红 */
-.lg .seg.rev.B{background:linear-gradient(180deg,#4f86de,#2a55a8)}   /* 已翻明·蓝 */
-.lg .seg.dead{background:#2a2b30;box-shadow:inset 0 0 0 1px rgba(255,255,255,.05)}  /* 已阵亡 */
-.lg.dim .c{color:#5f6068}
-.lg.dim .seg.dead{background:#232428}
+.lg .seg.rev.R{background:linear-gradient(180deg,#f05a40,#a7281e)}   /* 已翻明·红 */
+.lg .seg.rev.B{background:linear-gradient(180deg,#34a4f4,#1555b2)}   /* 已翻明·蓝 */
+.lg .seg.rev.neutral{background:linear-gradient(180deg,#ead9a8,#a68f58)}  /* 定色期：已翻明（颜色未定） */
+.lg .seg.dead{background:linear-gradient(180deg,#41474d,#262a2f);
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.45)}
+.lg .seg.dead::after{content:'×';position:absolute;inset:0;text-align:center;
+  font-size:10px;line-height:9px;font-weight:800;color:#cfd4da}   /* 阵亡叉号，参考图同款 */
+.lg.dim .c{opacity:.55}
+.lg.dim .seg.dead{background:#1d2023}
 
 /* ══════════ 棋盘 ══════════ */
 .boardwrap{
   flex:1 1 auto;min-height:0;
   position:relative;
   display:flex;flex-direction:column;align-items:center;justify-content:center;
-  padding:2px 8px;
+  padding:0 4px;
 }
 .stage{
   position:relative;display:block;
-  padding:9px;border-radius:16px;
-  background:linear-gradient(160deg,#f0e8d5 0%,#e3d9c0 52%,#d4c8aa 100%);
-  box-shadow:0 12px 34px rgba(0,0,0,.55),inset 0 0 0 1px rgba(255,255,255,.55),inset 0 2px 10px rgba(120,100,60,.2);
+  padding:4px;
+  background:linear-gradient(180deg,#262c32 0%,#22282e 55%,#1d2329 100%);
+  box-shadow:0 4px 16px rgba(0,0,0,.45),inset 0 1px 0 rgba(180,145,90,.35),inset 0 -1px 0 rgba(180,145,90,.22);
 }
 .boardbox{position:relative;width:0;height:0}
 
@@ -145,70 +167,91 @@ color:var(--gold);font-weight:700}
   position:relative;z-index:1;
   width:100%;height:100%;
 }
+/* 道路层用绝对定位 DOM 而非 SVG：老 WebView 也能稳定显示橙黑斜纹路障 */
 .roads{
-  position:absolute;inset:0;z-index:0;
+  position:absolute;inset:0;z-index:0;   /* 道路垫底：只从牌与牌之间的缝隙露出，任何牌面(含暗子?)都盖住它 */
   width:100%;height:100%;
   pointer-events:none;
 }
-.roads line{vector-effect:non-scaling-stroke;stroke-linecap:round}
-.roads line.rd{/*fb*/stroke:#8b7f66;
-stroke:var(--road);stroke-width:2.2;opacity:.72}
-.roads line.rl{/*fb*/stroke:#141519;
-stroke:var(--rail);stroke-width:11;opacity:.97}
+.roads i{position:absolute;display:block}
+/* 上下半区分隔带（6 行 | 河带 | 6 行）：暗槽 + 金线，跨河铁路从带中穿过 */
+.midgap{
+  position:absolute;left:0;right:0;z-index:0;pointer-events:none;
+  background:linear-gradient(180deg,rgba(8,10,13,.55) 0%,rgba(9,11,14,.86) 50%,rgba(8,10,13,.55) 100%);
+  border-top:1px solid rgba(242,193,78,.26);
+  border-bottom:1px solid rgba(242,193,78,.26);
+  box-shadow:inset 0 6px 10px rgba(0,0,0,.35),inset 0 -6px 10px rgba(0,0,0,.35);
+}
+.midgap::before{
+  content:'';position:absolute;left:5%;right:5%;top:50%;height:2px;margin-top:-1px;
+  background:linear-gradient(90deg,rgba(242,193,78,0),rgba(242,193,78,.72) 16%,rgba(242,193,78,.72) 84%,rgba(242,193,78,0));
+  box-shadow:0 0 6px rgba(242,193,78,.35);
+}
+.roads .rd{/*fb*/background:#4b5258;
+background:var(--road);height:2px;opacity:.95}
+/* 铁路缝隙段：45° 橙黑警示斜纹（参考手游的标志性路障） */
+.roads .rl{
+  /*fb*/background:repeating-linear-gradient(135deg,#f5961f 0 6px,#1c2126 6px 9px);
+  background:repeating-linear-gradient(135deg,var(--rail) 0 6px,#1c2126 6px 9px);
+  box-shadow:0 0 0 1px rgba(0,0,0,.45);
+}
 
 /* ── 单格（位置与尺寸由 JS 绝对定位，不依赖 grid，避免老内核布局崩坏） ── */
+/* 注意：.cell 不能设 z-index —— 一旦成为层叠上下文，子元素 .q/.p 的 z-index 只在格子内部生效，
+ * 无法压过 .roads(z=2)。保持 z-index:auto，让 ::before / .q / .p 都参与 .board 的层叠上下文。 */
 .cell{position:absolute;left:0;top:0;width:0;height:0;cursor:pointer}
-.cell::before{ /* 方块本体 */
-  content:'';position:absolute;inset:13%;
+/* 层叠顺序（同在 .board 上下文里）：.roads 0 < 牌面 ::before 1 < 棋子 .q/.p 3 < 高亮 ::after 4/5 */
+.cell::before{ /* 未翻金属灰牌：斜切高光 + 厚底边，贴近参考图 */
+  content:'';position:absolute;inset:9%;z-index:1;
   border-radius:6px;
-  /*fb*/background:linear-gradient(158deg,#63646c,#4a4b52);
+  /*fb*/background:linear-gradient(158deg,#8c8f8f,#5f6363);
   background:linear-gradient(158deg,var(--cell-a),var(--cell-b));
-  /*fb*/border:1px solid #75767e;
+  /*fb*/border:1px solid #a6aaaa;
   border:1px solid var(--cell-bd);
-  box-shadow:0 2px 3px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08);
+  box-shadow:0 2px 0 #3f4346,0 3px 4px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.34),inset 0 -2px 3px rgba(0,0,0,.20);
   transition:transform .12s,box-shadow .12s;
 }
 .cell:active::before{transform:scale(.94)}
+/* 行营：银灰圆环 + 深灰内芯（用户要求「营地应该是圆圈」） */
 .cell.camp::before{
-  border-radius:50%;inset:16%;
-  background:radial-gradient(circle at 50% 36%,rgba(78,79,86,.95),rgba(30,31,36,.98));
-  border:2px solid #9b9ca4;
-  box-shadow:inset 0 0 9px rgba(0,0,0,.75),0 2px 4px rgba(0,0,0,.55);
+  border-radius:50%;inset:13%;
+  background:radial-gradient(circle at 38% 32%,#484c4f,#2d3134 75%);
+  border:2.5px solid #a0a5a8;
+  box-shadow:inset 0 2px 7px rgba(0,0,0,.7),0 1px 3px rgba(0,0,0,.55);
 }
 .cell.empty::before{
-  background:linear-gradient(158deg,#3a3b41,#303137);
-  border-color:#4a4b52;
+  background:linear-gradient(158deg,#2b3035,#22272c);
+  border-color:#3a4046;
+  box-shadow:inset 0 1px 4px rgba(0,0,0,.55);
 }
 
-/* 暗子问号：收敛字号，不与明子抢视觉焦点 */
+/* 暗子问号：深色浮雕，与参考图一致 */
 .cell .q{
-  position:absolute;inset:0;z-index:2;
+  position:absolute;inset:0;z-index:3;
   display:flex;align-items:center;justify-content:center;
-  /*fb*/font-size:calc(60px * .42);
-  font-size:calc(var(--cw) * .42);font-weight:600;color:#9fa1ab;
-  text-shadow:0 1px 1px rgba(0,0,0,.65);
+  /*fb*/font-size:calc(60px * .44);
+  font-size:calc(var(--cw) * .44);font-weight:800;color:#484c4e;
+  text-shadow:0 1px 0 rgba(255,255,255,.28),0 -1px 0 rgba(0,0,0,.18);
 }
 /* 已翻棋子：两字横排不换行，四周留白均衡 */
 .cell .p{
-  position:absolute;inset:9%;z-index:2;
+  position:absolute;inset:7%;z-index:3;
   border-radius:6px;
   display:flex;align-items:center;justify-content:center;
   /*fb*/font-size:calc(60px * .30);
-  font-size:calc(var(--cw) * .30);font-weight:700;color:#fbfbfd;
+  font-size:calc(var(--cw) * .30);font-weight:800;color:#fff;
   letter-spacing:.2px;line-height:1;white-space:nowrap;
-  text-shadow:0 1px 2px rgba(0,0,0,.45);
+  text-shadow:0 1px 2px rgba(0,0,0,.55);
 }
-.cell .p.red{/*fb*/background:linear-gradient(165deg,#dc6256,#97312b);
+.cell .p.red{/*fb*/background:linear-gradient(165deg,#e0523c,#972a20);
 background:linear-gradient(165deg,var(--red-a),var(--red-b));
-  border:1px solid rgba(255,220,214,.28);
-  box-shadow:0 2px 4px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.34),inset 0 -2px 4px rgba(0,0,0,.20)}
-.cell .p.blue{/*fb*/background:linear-gradient(165deg,#5b92e6,#284fa2);
+  border:1px solid rgba(255,205,195,.45);
+  box-shadow:0 2px 0 #5e1a14,0 3px 5px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.36),inset 0 -2px 4px rgba(0,0,0,.20)}
+.cell .p.blue{/*fb*/background:linear-gradient(165deg,#258be0,#1252a8);
 background:linear-gradient(165deg,var(--blue-a),var(--blue-b));
-  border:1px solid rgba(215,232,255,.28);
-  box-shadow:0 2px 4px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.34),inset 0 -2px 4px rgba(0,0,0,.20)}
-.cell.camp .p{inset:8%;border-radius:50%;
-  /*fb*/font-size:calc(60px * .27);
-  font-size:calc(var(--cw) * .27)}
+  border:1px solid rgba(190,228,255,.5);
+  box-shadow:0 2px 0 #0a326d,0 3px 5px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.36),inset 0 -2px 4px rgba(0,0,0,.20)}
+.cell.camp .p{inset:7%;border-radius:6px}
 
 /* 选中 / 落点 / 可翻 */
 .cell.sel::before{
@@ -219,44 +262,69 @@ background:linear-gradient(165deg,var(--blue-a),var(--blue-b));
 }
 .cell.dest::after{
   content:'';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
-  width:32%;height:32%;border-radius:50%;z-index:3;
+  width:32%;height:32%;border-radius:50%;z-index:4;
   background:rgba(122,232,150,.85);
   box-shadow:0 0 9px rgba(122,232,150,.9);
   animation:pulse 1.1s ease-in-out infinite;
 }
 .cell.dest.camp::after{border-radius:50%}
 .cell.capture::after{
-  content:'';position:absolute;inset:13%;border-radius:6px;z-index:3;
+  content:'';position:absolute;inset:13%;border-radius:6px;z-index:4;
   border:2.5px dashed #ff5b4a;
   box-shadow:0 0 12px rgba(255,90,74,.7);
   animation:pulse 1.1s ease-in-out infinite;
 }
-.cell.hint::before{border-color:rgba(242,193,78,.5)}
-.cell.hint::after{
-  content:'';position:absolute;inset:6%;border-radius:5px;z-index:3;
-  border:1.5px dashed rgba(242,193,78,.45);
-  animation:pulse 1.6s ease-in-out infinite;
-}
-/* 出子建议：轮到玩家时绿框标出建议的起点与落点（与金色的选择/落点区分） */
-.cell.advice::after{
-  content:'';position:absolute;inset:5%;border-radius:6px;z-index:3;pointer-events:none;
-  border:2.5px dashed rgba(122,232,150,.8);
-  box-shadow:0 0 10px rgba(122,232,150,.35),inset 0 0 8px rgba(122,232,150,.15);
-  animation:pulse 1.6s ease-in-out infinite;
-}
+/* 可翻暗子不铺满虚线框（参考图为干净金属牌）；推荐着法仍由 advice 绿框标出 */
+.cell.hint::after{content:none}
 /* 最近一手的落点/翻点：醒目金框 + 棋子描边（常驻到下一步） */
 .cell.last::before{background:rgba(255,193,78,.18)}
 .cell.last::after{
-  content:'';position:absolute;inset:2%;border-radius:6px;z-index:3;pointer-events:none;
-  border:2.5px solid #ffd35a;
-  box-shadow:0 0 14px rgba(255,193,78,.85),inset 0 0 10px rgba(255,193,78,.35);
+  content:'';position:absolute;inset:3%;border-radius:7px;z-index:4;pointer-events:none;
+  border:3px solid #ffe633;
+  box-shadow:0 0 16px rgba(255,230,51,.95),inset 0 0 10px rgba(255,230,51,.35);
   animation:lastflash .9s ease-out;
 }
-.cell.last .p{box-shadow:0 0 0 2px #ffd35a,0 0 12px rgba(255,193,78,.7)}
+.cell.last .p{box-shadow:0 0 0 2px #ffe633,0 0 14px rgba(255,230,51,.85)}
 .cell.lastsrc::before{background:rgba(255,193,78,.10)}
 .cell.lastsrc::after{
-  content:'';position:absolute;inset:8%;border-radius:6px;z-index:3;pointer-events:none;
+  content:'';position:absolute;inset:8%;border-radius:6px;z-index:4;pointer-events:none;
   border:2px dashed rgba(255,193,78,.55);
+}
+/* 出子建议：绿框明显闪烁（放在 last 之后，避免被上一手金框盖住）
+ * .advice=建议起点（绿虚线呼吸）；.advice-goal=建议翻的牌/落点/吃子目标（绿实线强闪 + 牌面发光） */
+.cell.advice::before{animation:adviceGlow 1s ease-in-out infinite}
+.cell.advice::after{
+  content:'';position:absolute;inset:5%;border-radius:6px;z-index:5;pointer-events:none;
+  border:2.5px dashed #7ae896;
+  box-shadow:0 0 12px rgba(122,232,150,.65),inset 0 0 8px rgba(122,232,150,.22);
+  animation:adviceFlash 1s ease-in-out infinite;
+}
+.cell.advice-goal::after{
+  border:3px solid #8effa8;
+  box-shadow:0 0 0 2px rgba(122,232,150,.45),0 0 18px rgba(122,232,150,.95),inset 0 0 10px rgba(122,232,150,.30);
+  animation:adviceGoalFlash .65s ease-in-out infinite;
+}
+.cell.advice-goal .p,.cell.advice-goal .q{animation:advicePieceBlink .65s ease-in-out infinite}
+/* 同一格既是「可落点 .dest」又是「推荐落点 .advice-goal」时必须合并两条 ::after：
+ * .cell.advice::after 的 inset:5% 会盖掉 .cell.dest::after 的 left/top:50% + translate(-50%,-50%)，
+ * 绿点曾被挤到格子左上角（棋盘左边缘）。这里改为显式居中（left/top:34% 不依赖 transform，
+ * 动画只做 scale 不会再被顶走）：绿点 + 绿框光环。 */
+.cell.dest.advice::after,.cell.dest.advice-goal::after{
+  inset:auto;left:34%;top:34%;width:32%;height:32%;border-radius:50%;
+  border:2px solid #8effa8;
+  background:rgba(122,232,150,.95);
+  box-shadow:0 0 0 2px rgba(122,232,150,.5),0 0 18px rgba(122,232,150,.95);
+  animation:adviceGoalFlash .65s ease-in-out infinite;
+}
+@keyframes adviceGlow{
+  0%,100%{box-shadow:0 2px 3px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08),0 0 0 rgba(122,232,150,0)}
+  50%{box-shadow:0 2px 3px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08),0 0 14px rgba(122,232,150,.72)}
+}
+@keyframes adviceFlash{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.20;transform:scale(.95)}}
+@keyframes adviceGoalFlash{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.22;transform:scale(1.09)}}
+@keyframes advicePieceBlink{
+  0%,100%{text-shadow:0 1px 2px rgba(0,0,0,.45)}
+  50%{text-shadow:0 0 10px #8effa8,0 0 18px rgba(122,232,150,.95)}
 }
 @keyframes lastflash{0%{opacity:1;transform:scale(1.07)}100%{opacity:.92;transform:scale(1)}}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
@@ -286,9 +354,10 @@ background:linear-gradient(165deg,var(--blue-a),var(--blue-b));
   padding:5px 9px 6px;border-radius:8px;text-align:left;
   background:rgba(14,20,32,.86);border:1px solid rgba(90,140,220,.42);
   font-size:10.5px;line-height:1.45;color:#cdd9ef;
-  display:none;max-height:118px;overflow:auto;
+  display:none;height:96px;overflow:auto;
   box-shadow:0 3px 12px rgba(0,0,0,.4);
 }
+/* 固定高度：思路/建议文案长短变化不引起棋盘尺寸重算（消除每步闪一下） */
 .reasonlog.show{display:block}
 .reasonlog .rt{color:#7fb0ff;font-weight:700;font-size:10.5px;letter-spacing:.3px}
 .reasonlog .rtadv{color:#9ff0b4}
@@ -296,6 +365,7 @@ background:linear-gradient(165deg,var(--blue-a),var(--blue-b));
 .reasonlog .rl{color:#ffd35a;font-weight:700}
 .reasonlog .ralt{color:#98a2b6}
 .reasonlog .rsep{height:1px;background:rgba(120,160,220,.28);margin:4px 0}
+.reasonlog .rfacts{color:#9db4d6}
 
 .overlay{
   position:absolute;inset:0;z-index:20;
@@ -313,43 +383,43 @@ background:linear-gradient(165deg,var(--blue-a),var(--blue-b));
 .ovtitle.win{color:#5fdc82;text-shadow:0 0 16px rgba(95,220,130,.5)}
 .ovtitle.lose{color:#ff6b58;text-shadow:0 0 16px rgba(255,107,88,.5)}
 .ovtitle.draw{color:#c9cad2}
-.ovsub{font-size:12px;/*fb*/color:#8d8e96;
+.ovsub{font-size:12px;/*fb*/color:#b0aa99;
 color:var(--dim);margin-bottom:16px}
 .ovbtns{display:flex;gap:8px;justify-content:center}
 .btn{
-  border:1px solid #45464e;background:linear-gradient(180deg,#3a3b42,#2a2b31);
-  color:#dfe0e6;font-size:12px;padding:7px 16px;border-radius:8px;cursor:pointer;
+  border:1px solid #6d5b3e;background:linear-gradient(180deg,#4b463d,#2f2c26);
+  color:#f2efe6;font-size:12px;padding:7px 16px;border-radius:6px;cursor:pointer;
   font-family:inherit;transition:transform .12s,border-color .12s;
 }
-.btn:hover{border-color:#5d5e68;transform:translateY(-1px)}
+.btn:hover{border-color:#d5a95e;transform:translateY(-1px)}
 .btn:active{transform:translateY(0)}
-.btn.accent{background:linear-gradient(180deg,#c98a2e,#a56c1c);border-color:#d99b3a;color:#fff;font-weight:600}
+.btn.accent{background:linear-gradient(180deg,#e3b33e,#a87118);border-color:#f2cc6a;color:#fff;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.35)}
 .btn.big{font-size:16px;padding:12px 34px;border-radius:10px;letter-spacing:2px}
 
 /* ══════════ 底部工具条 ══════════ */
-.pactions{display:flex;gap:6px;flex:0 0 auto}
-.pactions .btn{padding:6px 10px;font-size:11.5px}
-.btn.icon{padding:6px 9px;font-size:13px;line-height:1}
+.pactions{display:flex;gap:5px;flex:0 0 auto}
+.pactions .btn{padding:6px 9px;font-size:11.5px;background:linear-gradient(180deg,#d8a23a,#966415);border-color:#f0c46a;color:#fff;font-weight:700}
+.pactions .btn:not(.accent){background:linear-gradient(180deg,#7eb534,#4a741d);border-color:#b8e066;color:#fff}
+.btn.icon{padding:6px 8px;font-size:13px;line-height:1}
 
 /* ══════════ 短屏紧凑模式（16:9 手机，如华为 Mate7 360×592/640） ══════════ */
-.compact .hud{padding:5px 10px 4px}
-.compact .hud.bottom{padding:4px 10px 10px}
-.compact .avatar{width:32px;height:36px}
-.compact .avatar::before{width:12px;height:12px}
-.compact .avatar::after{width:22px;height:16px;bottom:-6px}
+.compact .hud{padding:4px 8px 4px}
+.compact .hud.bottom{padding:4px 8px 5px}
+.compact .avatar{width:34px;height:34px}
 .compact .pname{font-size:11.5px}
 .compact .mtitle{font-size:10.5px}
 .compact .mstep{font-size:11px}
-.compact .legend{margin-top:4px;gap:0}
+.compact .legend{margin-top:3px;gap:1px}
 .compact .lg .c{font-size:9px}
-.compact .lg .stack{gap:1px;min-height:14px}
-.compact .lg .seg{width:6px;height:4px}
-.compact .boardwrap{padding:0 3px}
-.compact .stage{padding:5px;border-radius:10px}
-.compact .reasonlog{margin:4px 5px 2px;padding:4px 7px;font-size:9px;line-height:1.3;max-height:64px}
+.compact .lg .stack{gap:1px;min-height:24px}
+.compact .lg .seg{width:7px;height:7px}
+.compact .lg .seg.dead::after{font-size:8px;line-height:7px}
+.compact .boardwrap{padding:0 2px}
+.compact .stage{padding:3px}
+.compact .reasonlog{margin:4px 5px 2px;padding:4px 7px;font-size:9px;line-height:1.3;height:70px}
 .compact .pactions{gap:3px}
-.compact .pactions .btn{padding:4px 6px;font-size:10.5px}
-.compact .btn.icon{padding:4px 6px;font-size:11px}
+.compact .pactions .btn{padding:3px 5px;font-size:10.5px}
+.compact .btn.icon{padding:3px 5px;font-size:11px}
 
 /* ══════════ 顶部功能按钮 / 说明 / 开屏广告 / 复盘条 ══════════ */
 .topactions{display:flex;gap:4px;flex:0 0 auto}
@@ -386,6 +456,8 @@ color:var(--dim);margin-bottom:16px}
 .adslogan{font-size:12.5px;color:#cdd5e8;line-height:1.7}
 .adnote{font-size:10.5px;color:#8f94a5;margin:10px 0 20px}
 .adbtns .btn{margin:0 4px}
+.adcta{margin-top:14px;font-size:11px;color:#f2c14e;letter-spacing:1px;cursor:pointer;
+  text-decoration:underline;text-underline-offset:3px}
 
 .replaybar{position:absolute;left:5px;right:5px;bottom:5px;z-index:25;display:none;
   padding:7px 8px;border-radius:10px;background:rgba(16,20,30,.94);
@@ -415,7 +487,24 @@ color:var(--dim);margin-bottom:16px}
   <!-- ─────── 顶部：AI（蓝方） ─────── -->
   <header class="hud">
     <div class="prow">
-      <div class="avatar enemy"></div>
+      <div class="avatar enemy" aria-label="AI 头像">
+        <svg class="avsvg" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="avBgB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d4f78"/><stop offset="1" stop-color="#101d30"/></linearGradient>
+            <linearGradient id="avMetB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9db9d8"/><stop offset="1" stop-color="#48688f"/></linearGradient>
+          </defs>
+          <rect width="64" height="64" fill="url(#avBgB)"/>
+          <circle cx="32" cy="30" r="23" fill="none" stroke="#5da2f0" stroke-opacity=".25" stroke-width="2"/>
+          <path d="M6 64 C8 48 18 42 32 42 C46 42 56 48 58 64 Z" fill="#1c3352" stroke="#6c9ed4" stroke-width="1.5"/>
+          <path d="M22 46 L32 56 L42 46" fill="none" stroke="#5da2f0" stroke-width="2"/>
+          <path d="M18 29 C18 16 24 10 32 10 C40 10 46 16 46 29 L44 38 L20 38 Z" fill="url(#avMetB)" stroke="#cfe5ff" stroke-width="1.2"/>
+          <rect x="21" y="23" width="22" height="10" rx="4" fill="#0d1b2e" stroke="#7ec8ff" stroke-width="1.2"/>
+          <rect x="24" y="26" width="6" height="3.5" rx="1.5" fill="#6ee6ff"/>
+          <rect x="34" y="26" width="6" height="3.5" rx="1.5" fill="#6ee6ff"/>
+          <path d="M32 10 L32 5" stroke="#8ecbff" stroke-width="2"/><circle cx="32" cy="4" r="2.2" fill="#6ee6ff"/>
+          <path d="M32 48 l2 4 4.5 .5 -3.3 3.1 .9 4.4 -4.1 -2.2 -4.1 2.2 .9 -4.4 -3.3 -3.1 4.5 -.5 Z" fill="#ffd84d"/>
+        </svg>
+      </div>
       <div class="pmeta">
         <div class="pname"><i class="badge blue"></i><span id="enemyName">AI</span></div>
       </div>
@@ -424,6 +513,7 @@ color:var(--dim);margin-bottom:16px}
         <div class="mstep" id="stepText">第 1 步</div>
       </div>
       <div class="topactions">
+        <button class="btn" id="btnDraw" title="向 AI 提议和棋">提和</button>
         <button class="btn" id="btnHelp" title="使用说明">说明</button>
         <button class="btn" id="btnReplay" title="复盘对局">复盘</button>
       </div>
@@ -435,8 +525,7 @@ color:var(--dim);margin-bottom:16px}
   <div class="boardwrap">
     <div class="stage">
       <div class="boardbox">
-        <svg class="roads" id="roads" viewBox="0 0 5 12" preserveAspectRatio="none"></svg>
-        <div class="board" id="board"></div>
+        <div class="board" id="board"><div class="midgap" id="midGap"></div><div class="roads" id="roads"></div></div>
       </div>
     </div>
     <div class="reasonlog" id="reasonLog"></div>
@@ -448,6 +537,16 @@ color:var(--dim);margin-bottom:16px}
         <div class="ovbtns">
           <button class="btn accent" id="btnAgain">再来一局</button>
           <button class="btn" id="btnReplayEnd">复盘</button>
+        </div>
+      </div>
+    </div>
+    <div class="overlay" id="drawOverlay">
+      <div class="ovcard">
+        <div class="ovtitle" style="color:#e8b64c;text-shadow:0 0 16px rgba(232,182,76,.55)">AI 提议和棋</div>
+        <div class="ovsub" id="drawSub"></div>
+        <div class="ovbtns">
+          <button class="btn accent" id="btnDrawAccept">接受和棋</button>
+          <button class="btn" id="btnDrawDecline">继续对弈</button>
         </div>
       </div>
     </div>
@@ -477,15 +576,32 @@ color:var(--dim);margin-bottom:16px}
   <!-- ─────── 底部：玩家（红方） ─────── -->
   <footer class="hud bottom">
     <div class="prow">
-      <div class="avatar me"></div>
+      <div class="avatar me" aria-label="玩家头像">
+        <svg class="avsvg" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="avBgR" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a2492d"/><stop offset="1" stop-color="#2e1812"/></linearGradient>
+            <linearGradient id="avSkin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ecc5a4"/><stop offset="1" stop-color="#c49572"/></linearGradient>
+          </defs>
+          <rect width="64" height="64" fill="url(#avBgR)"/>
+          <path d="M5 64 C8 49 18 43 32 43 C46 43 56 49 59 64 Z" fill="#5a241b" stroke="#d18a4a" stroke-width="1.5"/>
+          <path d="M24 43 L32 55 L40 43" fill="#b83b2c"/>
+          <path d="M18 47 L27 47 M37 47 L46 47" stroke="#f3c65c" stroke-width="3"/>
+          <ellipse cx="32" cy="30" rx="12" ry="14" fill="url(#avSkin)"/>
+          <circle cx="27.5" cy="29" r="1.6" fill="#33241d"/><circle cx="36.5" cy="29" r="1.6" fill="#33241d"/>
+          <path d="M27 36 Q32 39 37 36" fill="none" stroke="#8b5a42" stroke-width="1.4"/>
+          <path d="M17 23 C18 13 24 9 32 9 C40 9 46 13 47 23 Z" fill="#6e2c23" stroke="#e4b566" stroke-width="1.2"/>
+          <path d="M15 24 Q32 19 49 24 L48 27 Q32 23 16 27 Z" fill="#2e1915" stroke="#d8a55a" stroke-width="1"/>
+          <path d="M32 13 l1.5 3 3.3 .3 -2.5 2.2 .8 3.3 -3.1 -1.8 -3.1 1.8 .8 -3.3 -2.5 -2.2 3.3 -.3 Z" fill="#ffd84d"/>
+        </svg>
+      </div>
       <div class="pmeta">
         <div class="pname"><i class="badge red"></i><span>玩家</span></div>
       </div>
       <div class="pactions">
         <button class="btn icon" id="btnSound" title="音效开关">&#128266;</button>
-        <button class="btn icon" id="btnNew" title="重开一局">&#8635;</button>
+        <button class="btn" id="btnNew" title="重开一局" aria-label="重开一局">重开</button>
         <button class="btn" id="btnLevel" title="切换难度">初级</button>
-        <button class="btn accent" id="btnThink" title="显示/隐藏 AI 思路">思路</button>
+        <button class="btn accent" id="btnThink" title="显示/隐藏出子建议">建议</button>
         <button class="btn" id="btnWatch" title="双 AI 自动对战">观战</button>
       </div>
     </div>
@@ -503,8 +619,12 @@ color:var(--dim);margin-bottom:16px}
         <p>轮到你时，可点击暗子翻看，或点击己方已明可动的子（高亮），再点高亮落点移动。铁路直线可不限格快速行进，公路每次一格，行营内受保护。</p>
         <h4>三、吃子与胜负</h4>
         <p>大吃小、同级同归于尽；<b>炸弹</b>与任何棋子相遇同归于尽；<b>地雷</b>除工兵外碰之皆亡，工兵可沿铁路拆雷。清完己方三颗地雷后扛回对方<b>军旗</b>即胜；对方无子可动或双方子力悬殊也会判胜。</p>
+        <h4>和棋规则</h4>
+        <p>累计 <b>50 步</b>双方互相不吃子判和；同一对格子<b>重复走子超过 5 次</b>判和；<b>追杀同一枚棋子超过 5 次</b>判和；双方也可点「提和」或接受对方提和（<b>双方同意和棋</b>）。吃子会清空重复/追杀计数。</p>
+        <h4>棋子存量条（上下栏 12 格）</h4>
+        <p>每列对应一种棋子，自下而上：<b>彩色格 = 已翻明存活</b>（红/蓝归属）、<b>白色格 = 仍未翻的暗子</b>、<b>灰底 × = 已阵亡</b>。悬停可看具体数量；「暗子推算」按编制 − 已明存活 − 阵亡给出剩余暗子的兵种概率，残局会自然收敛。</p>
         <h4>四、功能按钮</h4>
-        <p><b>难度</b>切换初级/中级/高级；<b>思路</b>显示 AI 每步决策理由，轮到你时绿框标出建议着法并给出理由；<b>观战</b>为双 AI 拟人速度对战；<b>复盘</b>可逐步回看本局每一步；<b>音效</b>开关提示音；<b>重开</b>开始新局。</p>
+        <p><b>难度</b>切换初级/中级/高级；<b>建议</b>在轮到你时绿框标出推荐着法并在提示区给出理由；<b>提和</b>向 AI 提议和棋（AI 会按局面评估接受或拒绝，提示区同步给出「该不该接受和棋」的分析）；<b>观战</b>为双 AI 拟人速度对战；<b>复盘</b>可逐步回看本局每一步；<b>音效</b>开关提示音（翻出军旗、扫雷、炸弹均有专属音效）；<b>重开</b>开始新局（先手随机）。</p>
         <p class="hfoot">提示：复盘时点「播放」自动演示，点「退出」回到原对局继续下。</p>
       </div>
       <div class="ovbtns"><button class="btn accent" id="btnHelpClose">知道了</button></div>
@@ -513,15 +633,16 @@ color:var(--dim);margin-bottom:16px}
 
   <div class="overlay splashad" id="splashAd">
     <div class="adcard">
-      <div class="adtag">开屏推荐</div>
-      <div class="adtitle">军旗翻翻看AI陪练</div>
+      <div class="adtag">开屏广告 · 推荐</div>
+      <div class="adtitle" id="adTitle">军旗翻翻看AI陪练</div>
       <div class="adline"></div>
-      <div class="adslogan">炸弹追杀 · 拟人陪练 · 逐步思路 · 全程复盘</div>
+      <div class="adslogan" id="adSlogan">炸弹追杀 · 拟人陪练 · 逐步思路 · 全程复盘</div>
       <div class="adnote">纯离线单机 · 无需联网 · 随时可跳过</div>
       <div class="adbtns">
         <button class="btn accent big" id="btnSplashEnter">立即开始</button>
         <button class="btn" id="btnSplashSkip">跳过 <span id="splashCount">3</span>s</button>
       </div>
+      <div class="adcta" id="adLanding">查看详情 ›</div>
     </div>
   </div>
 
@@ -534,12 +655,13 @@ color:var(--dim);margin-bottom:16px}
 const TL = window.TL;
 const {
   demoLayout, newState, initialSetup, legalActions, applyAction, endOfTurn,
-  mulberry32, HeuristicAI, cloneState, K, unK, isCamp, isRail, isMovable,
+  mulberry32, HeuristicAI, cloneState, K, unK, isCamp, isRail, isMovable, P,
   RANK_ORDER, SHORT, PIECE_MAX, SIDE_CN, BOMB, MINE, FLAG, ENGINEER,
 } = TL;
 
 const $ = id => document.getElementById(id);
-const boardEl = $('board'), roadsEl = $('roads'), toastEl = $('toast');
+const boardEl = $('board'), toastEl = $('toast');
+let roadsEl = $('roads');
 
 /* ══════════════ 状态 ══════════════ */
 const G = {
@@ -547,6 +669,7 @@ const G = {
   rng: null,
   human: 'R',
   aiSide: 'B',
+  firstSide: 'R',   // 本局随机先手方（'R' 玩家 / 'B' AI），定色探子与对局首步都由它决定
   ai: null,
   aiRed: null,      // 观战时红方 AI（评估视角与当前方一致）
   advisor: null,    // 玩家出子建议引擎（温度 0：永远给最强手）
@@ -571,6 +694,9 @@ const G = {
   aiToken: 0,       // AI 回合代号：切换模式/重开局时作废已排队的旧回合
   replay: null,     // 复盘状态（snaps 快照数组 / active / idx / base / timer）
   splashTimer: null,// 开屏广告倒计时
+  drawNote: '',     // 提示区「和棋」一行附注（最近一次提和/应和结果）
+  pendingDraw: false,// AI 提和弹窗待玩家选择
+  drawDeclinedAt: -1,// 玩家上次拒绝 AI 提和时的步数（12 步内不再提）
 };
 window.G = G;         // 供 ?debug=1 诊断与自动化脚本读取运行状态
 G.dests = new Map();   // dst -> action
@@ -580,6 +706,10 @@ const LEVELS = [
   { name: '中级', temp: 26 },
   { name: '高级', temp: 6 },
 ];
+
+/* 棋盘几何：12 行 × CH_RATIO 格高比 + 上下半区分隔带（ch × MIDGAP_R）。
+ * 棋盘总高 = 12*ch + gap = (12*CH_RATIO + CH_RATIO*MIDGAP_R) * cw */
+const CH_RATIO = 0.58, MIDGAP_R = 0.34;
 
 /* ══════════════ 精确布局（不依赖 vw / grid，避免不同环境偏差） ══════════════ */
 function layout() {
@@ -594,36 +724,49 @@ function layout() {
   const wrapPadX = compact ? 6 : 20;         // .boardwrap 左右内边距
   const wrapPadY = compact ? 0 : 4;
   const root = document.documentElement.style;
+  const hFactor = 12 * CH_RATIO + CH_RATIO * MIDGAP_R;   // 总高 / cw（含分隔带）
   let cw = 0;
   // 两遍收敛：切换 .compact / 思路面板后容器高度会变，须按新的实测高度重算
   for (let i = 0; i < 3; i++) {
     const reasonH = reason.classList.contains('show') ? (reason.offsetHeight + 7) : 0;
     const availW = wrap.clientWidth - wrapPadX;
     const availH = Math.max(120, wrap.clientHeight - reasonH - stagePad - wrapPadY - 2);
-    // 棋盘 12 行 × 0.86 格高比 = 10.32 × cw；按实测可用高度反算，避免被思路面板挤压或两侧留黑边
-    const next = Math.max(22, Math.min(availW / 5, availH / 10.32));
+    // 棋盘 12 行 × 0.58 格高比（参考手游的宽扁牌型）+ 分隔带 = hFactor × cw；按实测可用高度反算
+    const next = Math.max(22, Math.min(availW / 5, availH / hFactor));
     root.setProperty('--cw', next.toFixed(2) + 'px');
-    root.setProperty('--ch', (next * 0.86).toFixed(2) + 'px');
-    applyGeometry(next, next * 0.86);
+    root.setProperty('--ch', (next * CH_RATIO).toFixed(2) + 'px');
+    applyGeometry(next, next * CH_RATIO);
     if (Math.abs(next - cw) < 0.05) break;
     cw = next;
   }
-  G.cw = cw; G.ch = cw * 0.86;
+  G.cw = cw; G.ch = cw * CH_RATIO;
 }
 
 /* 棋盘按 JS 绝对定位排布：不依赖 CSS grid / 表格布局，老内核与虚拟机也不会错位 */
 function applyGeometry(cw, ch) {
   const box = document.querySelector('.boardbox');
+  const gap = ch * MIDGAP_R;                 // 上下半区分隔带高度
   if (box) {
     box.style.width = (5 * cw).toFixed(2) + 'px';
-    box.style.height = (12 * ch).toFixed(2) + 'px';
+    box.style.height = (12 * ch + gap).toFixed(2) + 'px';
+  }
+  const mid = document.getElementById('midGap');
+  if (mid) {
+    mid.style.top = (6 * ch).toFixed(2) + 'px';
+    mid.style.height = gap.toFixed(2) + 'px';
   }
   for (const [key, el] of cellEls) {
     const xy = unK(key);                                   // 引擎坐标 x=0..4, y=0..11
+    // 显示行 s = 11 - y：s=0..5 上半区，s=6..11 下半区（整体下移一个分隔带）
     el.style.left = (xy[0] * cw).toFixed(2) + 'px';
-    el.style.top = ((11 - xy[1]) * ch).toFixed(2) + 'px';  // 行序同原 grid：y=11 在最上
+    el.style.top = ((11 - xy[1]) * ch + (xy[1] <= 5 ? gap : 0)).toFixed(2) + 'px';
     el.style.width = cw.toFixed(2) + 'px';
     el.style.height = ch.toFixed(2) + 'px';
+  }
+  // SVG 用像素坐标：斜纹路障保持真实 45°，不被非等比缩放拉歪；尺寸未变不重建
+  if (Math.abs((applyGeometry._w || 0) - cw) > 0.05 || Math.abs((applyGeometry._h || 0) - ch) > 0.05) {
+    applyGeometry._w = cw; applyGeometry._h = ch;
+    drawRoads(cw, ch);
   }
 }
 
@@ -705,6 +848,9 @@ const SFX = (() => {
     move()   { if (on()) tone(320, 235, 0.09, 'sine', 0.10); },                     // 走子：轻点
     capture(){ if (on()) { hit(0.24, 0.26); tone(190, 62, 0.22, 'square', 0.15); } }, // 吃子：撞击 + 闷响
     flag()   { if (on()) [523, 659, 784, 1046].forEach((f, i) => tone(f, f, 0.18, 'triangle', 0.16, i * 0.09)); },
+    flagReveal(){ if (on()) { [659, 880, 1175].forEach((f, i) => tone(f, f, 0.16, 'triangle', 0.17, i * 0.08)); tone(1760, 1568, 0.36, 'sine', 0.10, 0.26); } },  // 翻出军旗：三连上扬 + 高音余韵
+    mine()   { if (on()) { tone(1500, 420, 0.14, 'sawtooth', 0.13); tone(980, 300, 0.12, 'square', 0.07, 0.06); } },  // 扫雷：下坠扫描音
+    bomb()   { if (on()) { hit(0.42, 0.42); tone(130, 40, 0.42, 'sawtooth', 0.22); tone(70, 32, 0.5, 'sine', 0.2, 0.02); } },  // 炸弹：爆炸轰鸣
     win()    { if (on()) [523, 659, 784, 1046].forEach((f, i) => tone(f, f, 0.2, 'sine', 0.16, i * 0.11)); },
     lose()   { if (on()) [440, 349, 262].forEach((f, i) => tone(f, f, 0.26, 'sine', 0.14, i * 0.13)); },
   };
@@ -713,7 +859,8 @@ const SFX = (() => {
 /* ══════════════ 建棋盘 DOM ══════════════ */
 const cellEls = new Map();
 function buildBoard() {
-  boardEl.innerHTML = '';
+  boardEl.innerHTML = '<div class="midgap" id="midGap"></div><div class="roads" id="roads"></div>';
+  roadsEl = $('roads');
   cellEls.clear();
   // 显示时垂直翻转：红方（人类）在下半场（引擎 y=0..5 → 屏幕下行）
   for (let ry = 11; ry >= 0; ry--) {
@@ -727,15 +874,29 @@ function buildBoard() {
       cellEls.set(key, d);
     }
   }
-  drawRoads();
+  drawRoads(G.cw, G.ch);
   applyGeometry(G.cw, G.ch);   // 格子位置与尺寸由 JS 排布（不依赖 grid）
 }
 
-function drawRoads() {
+/* 道路层：深灰公路/斜线 + 橙黑斜纹铁路（只画牌间缝隙，与参考手游一致） */
+function drawRoads(cw, ch) {
+  if (!G.st) return;   // newGame 首次 layout() 早于建状态，buildBoard 会补画
+  if (!(cw > 0)) cw = G.cw;         // 兜底：漏传参时用当前格宽，绝不产出 NaN 坐标
+  if (!(ch > 0)) ch = G.ch;
+  if (!(cw > 0) || !(ch > 0)) return;
   const L = G.st.board;
-  let svg = '';
+  const gap = ch * MIDGAP_R;                 // 上下半区分隔带（与 applyGeometry 同一口径）
+  const cx = x => (x + .5) * cw;
+  // 显示行 s = 11 - y：y<=5 为下半区（显示行 6..11），整行下移一个分隔带
+  const cy = y => (11 - y) * ch + (y <= 5 ? gap : 0) + ch / 2;
+  const gapX = cw * .18, gapY = ch * .18;   // .cell::before inset:9% → 牌间缝隙
+  const thick = Math.max(9, Math.round(cw * .26));
+  const pos = (l, t, w, h, extra) =>
+    ' style="left:' + l.toFixed(2) + 'px;top:' + t.toFixed(2) + 'px;width:' +
+    w.toFixed(2) + 'px;height:' + h.toFixed(2) + 'px' + (extra || '') + '"';
+  let html = '';
   const seen = new Set();
-  const rawRails = L.rawRails;  // 原始 layout.rails（含行营处的视觉贯通）
+  const rawRails = L.rawRails;
   for (const [a, from] of L.roads) {
     for (const b of from) {
       const id = a < b ? a + '|' + b : b + '|' + a;
@@ -743,31 +904,85 @@ function drawRoads() {
       seen.add(id);
       const onRail = rawRails ? rawRails.has(id) : (L.rails.get(a) && L.rails.get(a).has(b));
       const [ax, ay] = unK(a), [bx, by] = unK(b);
-      svg += '<line class="' + (onRail ? 'rl' : 'rd') + '" x1="' + (ax + .5) + '" y1="' + (11 - ay + .5) +
-             '" x2="' + (bx + .5) + '" y2="' + (11 - by + .5) + '"/>';
+      const x1 = cx(ax), y1 = cy(ay), x2 = cx(bx), y2 = cy(by);
+      const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
+      const ang = Math.atan2(dy, dx) * 180 / Math.PI;
+      const rot = ';transform:translate(-50%,-50%) rotate(' + ang.toFixed(2) + 'deg)';
+      html += '<i class="rd"' + pos((x1 + x2) / 2, (y1 + y2) / 2, len, 2, rot) + '></i>';
+      if (onRail) {
+        const horiz = (ay === by);
+        if (horiz) {
+          const l = Math.min(x1, x2) + cw * .41;
+          html += '<i class="rl"' + pos(l, y1 - thick / 2, gapX + cw * .10, thick) + '></i>';
+        } else {
+          const t = Math.min(y1, y2) + ch * .41;
+          html += '<i class="rl"' + pos(x1 - thick / 2, t, thick, gapY + ch * .10) + '></i>';
+          // 跨河铁路（穿过上下半区分隔带）：在带上补一段桥面斜纹，避免河带把铁路断开
+          if (Math.min(ay, by) <= 5 && Math.max(ay, by) >= 6) {
+            const midY = 6 * ch + gap / 2, bh = gap + ch * 0.36;
+            html += '<i class="rl"' + pos(x1 - thick / 2, midY - bh / 2, thick, bh) + '></i>';
+          }
+        }
+      }
     }
   }
-  roadsEl.innerHTML = svg;
+  roadsEl.innerHTML = html;
 }
 
-/* ══════════════ 存量条（每种棋剩几颗 · 灰色未翻明 / 彩色已翻明 / 暗格阵亡） ══════════════ */
+/* ══════════════ 存量条（仿参考图：白格未翻 / 实色已翻 / 灰底×阵亡） ══════════════ */
+const SHORT1 = {
+  '司令':'司','军长':'军','师长':'师','旅长':'旅','团长':'团','营长':'营',
+  '连长':'连','排长':'排','工兵':'兵',[BOMB]:'炸',[MINE]:'雷',[FLAG]:'旗',
+};
 function buildLegend(el, side) {
-  const inv = TL.pieceInventory(G.st, side);
-  el.innerHTML = inv.map(r => {
+  let inv;
+  if (side === 'ALL') {
+    // 定色期：颜色未定，两边都显示全场合计；total 仍取单边编制（槽位数不变，避免 HUD 高度跳动）
+    const ra = TL.pieceInventory(G.st, 'R'), rb = TL.pieceInventory(G.st, 'B');
+    inv = ra.map((r, i) => ({ rank: r.rank, total: r.total,
+      alive: r.alive + rb[i].alive, revealed: r.revealed + rb[i].revealed }));
+  } else inv = TL.pieceInventory(G.st, side);
+  const revCls = side === 'ALL' ? ' rev neutral' : ' rev ' + side;
+  const html = inv.map(r => {
     let segs = '';
-    // column-reverse 渲染：下标 0 贴底。先画存活（灰），已翻明的排在底部用彩色，阵亡的排在最上
+    // column-reverse 渲染：下标 0 贴底。从下往上依次为「已翻明实色 → 未翻白格 → 阵亡×」
     for (let i = 0; i < r.total; i++) {
       const cls = i < r.alive
-        ? 'seg' + (i < r.revealed ? ' rev ' + side : '')
+        ? 'seg' + (i < r.revealed ? revCls : '')
         : 'seg dead';
-      segs += '<i class="' + cls + '"></i>';
+      const state = i >= r.alive ? 'dead' : (i < r.revealed ? 'revealed' : 'hidden');
+      segs += '<i class="' + cls + '" data-state="' + state + '"></i>';
     }
+    const hidden = r.alive - r.revealed, dead = r.total - r.alive;
     return '<div class="lg' + (r.alive === 0 ? ' dim' : '') + '" title="' + r.rank +
-           '：在盘 ' + r.alive + '/' + r.total + '，已翻明 ' + r.revealed + '，阵亡 ' +
-           (r.total - r.alive) + '">' +
+           '：未翻 ' + hidden + ' · 已翻 ' + r.revealed + ' · 已阵亡 ' + dead +
+           '（编制 ' + r.total + '）">' +
            '<i class="stack">' + segs + '</i>' +
-           '<span class="c">' + SHORT[r.rank] + '</span></div>';
+           '<span class="c">' + SHORT1[r.rank] + '</span></div>';
   }).join('');
+  if (el._html !== html) { el.innerHTML = html; el._html = html; }
+}
+
+/* 玩家/AI 执色变化后同步 HUD（徽章、存量条、顶部/底部底色） */
+function updateHudSides() {
+  // 01-01 用户要求：开局定色期双方颜色未定 → 徽章/栏底色/存量条一律中性，定色后才着色
+  const undecided = !!(G.st && G.st.phase === 'SETUP');
+  const badges = document.querySelectorAll('.hud .pname .badge');
+  if (badges.length >= 2) {
+    badges[0].className = 'badge ' + (undecided ? 'undecided' : (G.aiSide === 'R' ? 'red' : 'blue'));
+    badges[1].className = 'badge ' + (undecided ? 'undecided' : (G.human === 'R' ? 'red' : 'blue'));
+  }
+  const top = document.querySelector('.hud:not(.bottom)'), bot = document.querySelector('.hud.bottom');
+  if (top) {
+    top.classList.toggle('side-red', !undecided && G.aiSide === 'R');
+    top.classList.toggle('side-blue', !undecided && G.aiSide === 'B');
+    top.classList.toggle('side-none', undecided);
+  }
+  if (bot) {
+    bot.classList.toggle('side-red', !undecided && G.human === 'R');
+    bot.classList.toggle('side-blue', !undecided && G.human === 'B');
+    bot.classList.toggle('side-none', undecided);
+  }
 }
 
 /* ══════════════ 渲染 ══════════════ */
@@ -789,8 +1004,8 @@ function render() {
     if (!piece && !camp) cls += ' empty';
 
     let inner = '';
-    const qFont = Math.max(8, Math.round(G.cw * 0.42));
-    const pFont = Math.max(7, Math.round(G.cw * (camp ? 0.27 : 0.30)));
+    const qFont = Math.max(8, Math.round(G.cw * 0.44));
+    const pFont = Math.max(7, Math.round(G.cw * 0.30));
     if (piece) {
       // 定色阶段的"探色"子：永久翻明（定色瞬间的明子分布 = 双方初始信息库）
       const shown = rev || (st.phase === 'SETUP' && st.setupFlipped.has(key));
@@ -811,24 +1026,31 @@ function render() {
     } else if (canReveal.has(key)) cls += ' hint';
     if (key === G.lastKey) cls += ' last';
     if (key === G.lastSrc) cls += ' lastsrc';
-    // 出子建议：绿框标建议起点/落点（仅玩家回合且建议已算出）
+    // 出子建议：绿框闪烁标建议起点/落点（仅玩家回合且建议已算出）
     if (G.advice && G.advice.act && adviceActive()) {
       const av = G.advice.act;
-      if (av.kind === 'move') { if (key === av.src || key === av.dst) cls += ' advice'; }
-      else if (key === av.target) cls += ' advice';
+      if (av.kind === 'move') {
+        if (key === av.src) cls += ' advice';
+        if (key === av.dst) cls += ' advice advice-goal';
+      } else if (key === av.target) cls += ' advice advice-goal';
     }
 
-    el.className = cls;
-    el.innerHTML = inner;
+    // 只在内容真变化时写 DOM：避免每步重建 60 个节点导致 CSS 动画重启/整屏闪一下
+    if (el._cls !== cls) { el.className = cls; el._cls = cls; }
+    if (el._inner !== inner) { el.innerHTML = inner; el._inner = inner; }
   }
 
   // HUD
   const thinkTxt = G.thinking ? (' · ' + (G.thinking === 'R' ? '红方' : '蓝方') + '思考中') : '';
   $('stepText').textContent = G.replay.active
     ? ('复盘 第 ' + G.replay.idx + ' 步')
-    : ('第 ' + (st.history.length + 1) + ' 步' + thinkTxt);
-  buildLegend($('legendTop'), 'B');
-  buildLegend($('legendBot'), 'R');
+    : (st.phase === 'SETUP'
+        ? ('定色阶段 · 颜色未定' + thinkTxt)
+        : ('第 ' + Math.max(1, st.history.length) + ' 步' + thinkTxt));
+  // 定色期双方颜色未定：两条存量条都显示「全场合计」（颜色中性），定色后再分归属
+  const legSide = st.phase === 'SETUP' ? 'ALL' : null;
+  buildLegend($('legendTop'), legSide || G.aiSide);
+  buildLegend($('legendBot'), legSide || G.human);
   scheduleAdvice();   // 轮到玩家且未算过该局面时，异步出子建议
 }
 
@@ -837,7 +1059,7 @@ function render() {
 /* rc 结构（引擎 HeuristicAI.lastChoice）：
  *  { phase, side, depth, desc, label, detail, margin, alts:[{desc,label,gap}], jitter } */
 function reasonBlock(rc, side, isAdvice) {
-  const who = SIDE_CN[side || rc.side] + '方' + (isAdvice ? '建议' : '思路');
+  const who = isAdvice ? '玩家建议' : (SIDE_CN[side || rc.side] + '方思路');
   const head = rc.phase === 'SETUP' ? '定色期 · 期望最优' : ('搜索 ' + rc.depth + ' 层');
   let html = '<span class="rt' + (isAdvice ? ' rtadv' : '') + '">' + who + '</span> · ' + head + '<br>' +
              '选 <span class="rc">' + rc.desc + '</span> · <span class="rl">' + rc.label + '</span>：' + rc.detail;
@@ -849,31 +1071,79 @@ function reasonBlock(rc, side, isAdvice) {
     if (rc.margin <= 0) html += '<br><span class="ralt">次优「' + a0.desc + '」' + altDelta(a0) + ' 分值接近（含难度抖动）</span>';
     else html += '<br><span class="ralt">领先次优「' + a0.desc + '」' + altDelta(a0) + ' ' + rc.margin + ' 分</span>';
   }
-  if (rc.alts && rc.alts.length > 1) {
-    html += '<br><span class="ralt">备选：' + rc.alts.slice(1)
-      .map(x => x.desc + altDelta(x)).join('；') + '</span>';
-  }
+  // 18 轮：对手最强回应预测（引擎 lastChoice.predict，只读公开信息）
+  if (rc.predict) html += '<br><span class="ralt">预判对手回应：「' + rc.predict.desc + '」·' + rc.predict.label + '</span>';
+  // 12-30 用户要求：推荐和思路只要「次优」不要「备选」——alts[1..] 不再渲染
   return html;
 }
-/* 蓝方思路与红方建议**同屏并存**：轮到玩家时上方保留 AI 上一步的理由，
- * 下方追加玩家本步建议（绿框高亮对应着法），不再互相顶替。 */
+/* 12-31 用户要求：提示区保留，但只显示红方（玩家）出子建议，不再渲染蓝方思路。
+ * 面板高度固定（见 .reasonlog.show），文本变更不引起棋盘重排（防闪屏）。 */
+/* 提示区补充行：只用公开信息（已翻明的子/清雷进度/暗子数），不泄露暗子身份 */
+function panelFactsHtml() {
+  const st = G.st;
+  if (!st || st.phase !== 'PLAY') return '';
+  const me = G.human, op = me === 'R' ? 'B' : 'R';
+  const cleared = me === 'R' ? st.blueMinesCleared : st.redMinesCleared;
+  let dark = 0, opMines = 0, opEng = 0, myEng = 0;
+  for (const [c, p] of st.cellPiece) {
+    if (!p) continue;
+    if (!st.cellRevealed.get(c)) { dark++; continue; }
+    if (p.side === op) {
+      if (p.rank === MINE) opMines++;
+      else if (p.rank === ENGINEER) opEng++;
+    } else if (p.side === me && p.rank === ENGINEER) myEng++;
+  }
+  const gate = cleared === 3 ? '旗门已开，可扛旗' : ('距旗门还差 ' + (3 - cleared) + ' 颗敌雷');
+  const lim = st.DRAW_STREAK_LIMIT || 50;
+  let drawLine = '';
+  try {
+    const dv = (!G.watch && G.advisor && !st.winner && !st.draw) ? G.advisor.drawVerdict(st, me) : null;
+    const tone = dv ? (dv.score >= 25 ? ('你占优（+' + dv.score + '），不必提和')
+                 : dv.score <= -15 ? ('你落后（' + dv.score + '），可提和试试')
+                 : ('均势（' + (dv.score > 0 ? '+' : '') + dv.score + '），可接受和棋')) : '';
+    drawLine = '<br><span class="rfacts">和棋评估：' + tone +
+      ' · 无吃子 ' + st.noCaptureStreak + '/' + lim +
+      (G.drawNote ? ' · ' + G.drawNote : '') + '</span>';
+  } catch (e) {}
+  return '<br><span class="rfacts">局面：已清敌雷 ' + cleared + '/3（' + gate + '）· 敌方已明雷 ' + opMines +
+         ' 颗 · 敌方已明工兵 ' + opEng + ' 个 · 我方明工兵 ' + myEng + ' 个 · 暗子 ' + dark + ' 张</span>' + drawLine +
+         beliefLine(st, me);
+}
+/* 21 轮：暗子身份概率推算（纯公开账本：编制 − 已明存活 − 公开阵亡）。
+ *   无位置先验 ⇒ 逐格均匀，残局只剩几张时身份集合自然收敛；绝不读暗格真实身份。 */
+function beliefLine(st, me) {
+  const op = me === 'R' ? 'B' : 'R';
+  const bel = TL.hiddenBelief(st);
+  const bs = TL.bombStatus(st, op);
+  const fmt = S => {
+    const b = bel.perSide[S];
+    if (!b.n) return '0 张';
+    const top = b.list.slice(0, 3).map(x => x.rank + x.count + '(' + Math.round(x.prob * 100) + '%)').join('、');
+    return b.n + ' 张〔' + top + (b.list.length > 3 ? '…' : '') + '〕';
+  };
+  const opB = bel.perSide[op];
+  const cert = opB.top && opB.top.prob >= 0.6
+    ? '（剩 ' + opB.n + ' 张，' + opB.top.rank + '概率 ' + Math.round(opB.top.prob * 100) + '%，身份高度收敛）' : '';
+  const bombTxt = bs.hidden > 0
+    ? '敌暗炸弹 ' + bs.hidden + ' 枚' + (bs.visible ? '+明 ' + bs.visible + ' 枚' : '') + '，未全翻出（大子旁慎翻）'
+    : (bs.wiped ? '敌炸弹已全灭，司令可主动出击' : '敌炸弹已全翻明，可主动出击');
+  return '<br><span class="rfacts">暗子推算：敌方 ' + fmt(op) + cert +
+         ' · 我方 ' + fmt(me) + ' · ' + bombTxt + '</span>';
+}
 function renderReasonPanel() {
   const el = $('reasonLog');
   if (!G.think) { el.classList.remove('show'); layout(); return; }
-  let html = '';
-  if (G.panelAI) html += reasonBlock(G.panelAI.rc, G.panelAI.side, false);
-  if (G.panelAdv && adviceActive()) {
-    if (html) html += '<div class="rsep"></div>';
-    html += reasonBlock(G.panelAdv.rc, G.panelAdv.side, true);
-  }
-  if (!html) { el.classList.remove('show'); layout(); return; }
-  el.innerHTML = html;
-  el.classList.add('show');
-  layout();
+  const html = (G.panelAdv && adviceActive())
+    ? (reasonBlock(G.panelAdv.rc, G.panelAdv.side, true) + panelFactsHtml()) : '';
+  const wasShow = el.classList.contains('show');
+  const changed = el._html !== html;
+  if (changed) { el.innerHTML = html; el._html = html; }
+  if (html) el.classList.add('show'); else el.classList.remove('show');
+  if (changed || wasShow !== !!html) layout();
 }
 function renderReason(rc, side, isAdvice) {
-  if (isAdvice) G.panelAdv = rc ? { rc, side } : null;
-  else G.panelAI = rc ? { rc, side } : null;
+  if (!isAdvice) return;   // 蓝方思路不进提示区
+  G.panelAdv = rc ? { rc, side } : null;
   renderReasonPanel();
 }
 
@@ -900,10 +1170,14 @@ function scheduleAdvice() {
   G.advice = null;
   const token = ++G.adviceToken;
   setTimeout(() => {
-    if (token !== G.adviceToken || !G.st || G.st.history.length !== step || !adviceActive()) return;
+    /* 未真正算出就退出时，必须把去重键复位：否则 adviceFor 永远停在 step（如计算途中点了复盘/切观战），
+     * 回到玩家回合后 scheduleAdvice 认为"已算过"直接 return ⇒ 提示区一直空着（提示区"又不见了"）。 */
+    const aborted = () => token !== G.adviceToken || !G.st || G.st.history.length !== step || !adviceActive();
+    const resetKey = () => { if (token === G.adviceToken && G.adviceFor === step) G.adviceFor = -1; };
+    if (aborted()) { resetKey(); return; }
     let act = null;
     try { act = G.advisor.choose(G.st); } catch (e) { act = null; }   // 建议失败静默降级，绝不影响对局
-    if (token !== G.adviceToken || !G.st || G.st.history.length !== step || !adviceActive()) return;
+    if (aborted()) { resetKey(); return; }
     G.advice = act ? { rc: G.advisor.lastChoice, act } : null;
     render();        // 重绘棋盘：绿框高亮建议起点/落点
     renderAdvice();  // 思路面板切换为「建议」（render 内 scheduleAdvice 因 adviceFor===step 不会重算）
@@ -926,16 +1200,54 @@ function doAction(a, reason) {
   G.lastKey = (a.kind === 'reveal') ? a.target : a.dst;
   G.lastSrc = (a.kind === 'move') ? a.src : null;
   G.popKey = (a.kind === 'reveal') ? a.target : null;
-  // ── 音效：翻棋 / 吃子 / 走子 / 扛旗 ──
-  if (r.msg === 'reveal' || r.msg === '探色') SFX.reveal();
-  else if (r.msg === 'A' || r.msg === 'D' || r.msg === 'X') SFX.capture();
-  else if (r.msg === '扛旗胜') SFX.flag();
+  // ── 音效：翻棋（翻出军旗专属音）/ 扫雷 / 炸弹 / 吃子 / 走子 / 扛旗 ──
+  if (r.msg === 'reveal' || r.msg === '探色') {
+    const rp = (a.kind === 'reveal') ? st.cellPiece.get(a.target) : null;
+    if (rp && rp.rank === FLAG) SFX.flagReveal();       // 翻出军旗：特殊提示音
+    else SFX.reveal();
+  } else if (r.msg === 'A' || r.msg === 'D' || r.msg === 'X') {
+    const bombHit = (atkP && atkP.rank === BOMB) || (tgtP && tgtP.rank === BOMB);
+    if (bombHit) SFX.bomb();                            // 炸弹爆炸（含炸雷）
+    else if (tgtP && tgtP.rank === MINE && r.msg === 'A') SFX.mine();   // 工兵扫雷
+    else SFX.capture();
+  } else if (r.msg === '扛旗胜') SFX.flag();
   else SFX.move();
-  if (side === G.aiSide && reason) renderReason(reason, side);   // 蓝方逐步理由
   G.sel = null; G.dests.clear();
-  render();
-  if (st.winner || st.draw) { recordSnap(a, side, atkP, tgtP, reason); finish(); return true; }
+  // 每步只做一次整盘渲染（旧版这里和 endOfTurn 后各 render 一次 → 闪两下）
+  if (st.winner || st.draw) { render(); recordSnap(a, side, atkP, tgtP, reason); finish(); return true; }
+  const enteredPlay = (before === 'SETUP' && st.phase === 'PLAY');
+  let playFirst = null;
+  if (enteredPlay) {
+    /* 定色归属：谁翻出「连续第二次同色」的那枚棋，谁就执那个颜色。
+     * SETUP 期 G.human / G.aiSide 存的是双方「座位」，此刻才真正分配颜色。 */
+    const flippedColor = (a.kind === 'reveal' && st.cellPiece.get(a.target))
+      ? st.cellPiece.get(a.target).side : side;
+    const humanSeat = G.human;
+    const meColor = (side === humanSeat) ? flippedColor : (flippedColor === 'R' ? 'B' : 'R');
+    const aiColor = meColor === 'R' ? 'B' : 'R';
+    // 先手仍按本局随机先手座位，映射到颜色
+    const firstSeat = G.firstSide;
+    playFirst = (firstSeat === side) ? flippedColor : (flippedColor === 'R' ? 'B' : 'R');
+    G.human = meColor; G.aiSide = aiColor;
+    const temp = LEVELS[G.level].temp;
+    if (G.watch) {
+      G.ai = new HeuristicAI('B', mulberry32(G.seed * 7 + 13), 26);
+      G.aiRed = new HeuristicAI('R', mulberry32(G.seed * 7 + 29), 26);
+    } else {
+      G.ai = new HeuristicAI(aiColor, mulberry32(G.seed * 7 + 13), temp);
+      G.aiRed = new HeuristicAI(meColor, mulberry32(G.seed * 7 + 29), temp);
+    }
+    G.advisor = new HeuristicAI(meColor, mulberry32(G.seed * 7 + 41), 0);   // 出子建议跟随玩家颜色
+    G.advice = null; G.adviceFor = -1; G.adviceToken++;
+    updateHudSides();
+  }
   endOfTurn(st);
+  // 定色结束进入对局：首步归属按本局随机先手决定（与探色奇偶解耦）
+  if (enteredPlay && !st.winner && !st.draw) {
+    st.currentSide = playFirst;
+    const legal = legalActions(st, st.currentSide);
+    if (!legal.length) { st.winner = playFirst === 'R' ? 'B' : 'R'; st.winReason = 'nomove'; }
+  }
   render();
   if (st.winner || st.draw) { recordSnap(a, side, atkP, tgtP, reason); finish(); return true; }
   recordSnap(a, side, atkP, tgtP, reason);
@@ -959,14 +1271,133 @@ function snapDesc(a, side, atkP, tgtP, msg) {
 function recordSnap(a, side, atkP, tgtP, reason) {
   if (!G.replay) return;
   const desc = snapDesc(a, side, atkP, tgtP, G.st.msg);
-  const note = reason ? (reason.desc + ' · ' + reason.label) : '';
+  // 复盘条已由 desc 显示「蓝方排长 1,2→2,1」；note 只补战术标签与说明，避免同一步写两遍
+  const note = reason ? (reason.label + (reason.detail ? '：' + reason.detail : '')) : '';
   const s = {
     st: cloneState(G.st), desc: desc, note: note,
     lastKey: G.lastKey, lastSrc: G.lastSrc, popKey: G.popKey,
   };
   if (G.replay.snaps.length >= 500) G.replay.snaps.shift();
   G.replay.snaps.push(s);
+  saveGame();
 }
+
+/* ══════════════ 进程级持久化（localStorage，重启自动恢复）══════════════
+ * 保存完整棋盘（含暗子真实身份）、定色/回合/阵亡流水、复盘快照与模式设置。
+ * 仅记录已落盘的状态；自动化诊断（?seed / ?selftest / ?selfplay / ?advance）不读写存档，
+ * 避免探针覆盖玩家真实棋局。老 WebView 的 localStorage 可能不可用，全部 try/catch 兜底。 */
+const SAVE_KEY = 'tl_flip_chess_save_v1';
+let persistenceArmed = false;
+const persistDisabled = () => QS_HAS_SELFPLAY || QS.has('selftest') || qAdv > 0 || QS.has('seed');
+
+function serState(st) {
+  const cp = [], rev = [];
+  for (const [c, p] of st.cellPiece) if (p) cp.push([c, p.side, p.rank]);
+  for (const [c, v] of st.cellRevealed) if (v) rev.push(c);
+  return {
+    cs: st.currentSide, ph: st.phase, lf: st.lastFlippedSide,
+    sf: Array.from(st.setupFlipped), pk: st.peekLog.slice(),
+    tr: st.turnRevealed ? 1 : 0, tm: st.turnMoved ? 1 : 0,
+    rm: st.redMinesCleared, bm: st.blueMinesCleared, nc: st.noCaptureStreak,
+    dead: st.dead ? st.dead.map(d => [d[0], d[1]]) : [],
+    dr: st.draw ? 1 : 0, w: st.winner, wr: st.winReason,
+    drr: st.drawReason || '', rep: st.rep || {}, ch: st.chase || null,
+    h: (st.history || []).slice(), msg: st.msg || '', lm: st.lastMove,
+    dl: st.DRAW_STREAK_LIMIT, cp: cp, rev: rev,
+  };
+}
+function deserState(o) {
+  const st = newState(demoLayout(), o.dl);
+  st.currentSide = o.cs; st.phase = o.ph; st.lastFlippedSide = o.lf;
+  st.setupFlipped = new Set(o.sf || []);
+  st.peekLog = (o.pk || []).slice();
+  st.turnRevealed = !!o.tr; st.turnMoved = !!o.tm;
+  st.redMinesCleared = o.rm | 0; st.blueMinesCleared = o.bm | 0;
+  st.noCaptureStreak = o.nc | 0;
+  st.dead = (o.dead || []).map(d => [d[0], d[1]]);
+  st.draw = !!o.dr; st.winner = o.w || null; st.winReason = o.wr || null;
+  st.drawReason = o.drr || null; st.rep = o.rep ? Object.assign({}, o.rep) : {};
+  st.chase = o.ch ? { side: o.ch.side, uid: o.ch.uid, count: o.ch.count } : null;
+  st.history = (o.h || []).slice();
+  st.msg = o.msg || ''; st.lastMove = o.lm || null;
+  for (const [c, s, r] of (o.cp || [])) st.cellPiece.set(c, P(s, r));
+  for (const c of (o.rev || [])) st.cellRevealed.set(c, true);
+  return st;
+}
+function saveGame() {
+  if (!persistenceArmed || persistDisabled() || !G.st) return false;
+  try {
+    const snaps = (G.replay && G.replay.snaps ? G.replay.snaps : []).slice(-200).map(s => ({
+      d: s.desc, n: s.note, lk: s.lastKey, ls: s.lastSrc, pk: s.popKey, st: serState(s.st),
+    }));
+    const payload = {
+      v: 1, t: Date.now(), seed: G.seed, level: G.level, mute: G.mute,
+      think: G.think, watch: G.watch, human: G.human, firstSide: G.firstSide,
+      st: serState(G.st), snaps: snaps,
+      lastKey: G.lastKey, lastSrc: G.lastSrc, popKey: G.popKey,
+      panelAI: G.panelAI || null, panelAdv: G.panelAdv || null,
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+    return true;
+  } catch (e) { return false; }
+}
+function restoreGame() {
+  if (persistDisabled()) return false;
+  let raw;
+  try { raw = localStorage.getItem(SAVE_KEY); } catch (e) { return false; }
+  if (!raw) return false;
+  let d;
+  try { d = JSON.parse(raw); } catch (e) { return false; }
+  if (!d || d.v !== 1 || !d.st || !d.st.cp || !d.st.rev) return false;
+  try {
+    const nCells = demoLayout().cells.length;
+    const st = deserState(d.st);
+    if (st.cellPiece.size !== nCells) return false;
+    G.seed = d.seed | 0;
+    G.level = Math.max(0, Math.min(LEVELS.length - 1, d.level | 0));
+    G.mute = !!d.mute; G.think = !!d.think; G.watch = !!d.watch;
+    G.human = d.human === 'B' ? 'B' : 'R';
+    G.aiSide = G.human === 'R' ? 'B' : 'R';
+    G.firstSide = d.firstSide === 'B' ? 'B' : 'R';
+    G.st = st;
+    G.rng = mulberry32(G.seed);
+    const temp = LEVELS[G.level].temp;
+    G.ai = new HeuristicAI(G.aiSide, mulberry32(G.seed * 7 + 13), G.watch ? 26 : temp);
+    G.aiRed = new HeuristicAI(G.human, mulberry32(G.seed * 7 + 29), G.watch ? 26 : temp);
+    G.advisor = new HeuristicAI(G.human, mulberry32(G.seed * 7 + 41), 0);
+    G.advice = null; G.adviceFor = -1; G.adviceToken++;
+    G.panelAI = d.panelAI || null; G.panelAdv = d.panelAdv || null;
+    G.sel = null; G.dests.clear();
+    G.lastKey = d.lastKey || null; G.lastSrc = d.lastSrc || null; G.popKey = d.popKey || null;
+    G.busy = false; G.thinking = null; G.aiToken++;
+    const snaps = (d.snaps || []).map(s => ({
+      st: deserState(s.st), desc: s.d, note: s.n,
+      lastKey: s.lk, lastSrc: s.ls, popKey: s.pk,
+    })).filter(s => s.st.cellPiece.size === nCells);
+    G.replay = { active: false, snaps: snaps, idx: Math.max(0, snaps.length - 1), base: cloneState(st), timer: null };
+    $('btnLevel').textContent = LEVELS[G.level].name;
+    $('btnWatch').textContent = G.watch ? '停观战' : '观战';
+    $('btnWatch').classList.toggle('accent', G.watch);
+    $('btnThink').classList.toggle('accent', G.think);
+    $('btnSound').textContent = G.mute ? '\u{1F507}' : '\u{1F50A}';
+    $('btnSound').classList.toggle('accent', !G.mute);
+    $('modeTitle').textContent = '翻翻棋-' + LEVELS[G.level].name;
+    $('reasonLog').classList.remove('show');
+    $('replayBar').classList.remove('show');
+    $('overlay').classList.remove('show');
+    $('startOverlay').classList.remove('show');
+    updateHudSides();
+    buildBoard(); render(); layout();
+    if (st.winner || st.draw) finish();
+    else if (!autoStart && !G.noAI) maybeAI();
+    toast('已恢复上次棋局（第 ' + st.history.length + ' 步）');
+    return true;
+  } catch (e) { return false; }
+}
+window.addEventListener('pagehide', saveGame);
+window.addEventListener('beforeunload', saveGame);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveGame(); });
+
 function stopReplayPlay() {
   if (G.replay && G.replay.timer) { clearInterval(G.replay.timer); G.replay.timer = null; }
   const b = $('btnRPlay'); if (b) b.textContent = '播放';
@@ -981,6 +1412,7 @@ function showReplay(idx) {
   G.lastKey = s.lastKey; G.lastSrc = s.lastSrc; G.popKey = s.popKey;
   G.sel = null; G.dests.clear();
   render();
+  renderReasonPanel();   // 复盘只读：隐藏提示区，避免被复盘条盖住（旧版残留旧建议透在复盘条下面）
   const tail = s.desc + (s.note ? ' · ' + s.note : '');
   $('replayInfo').textContent = '复盘 第 ' + idx + ' / ' + (snaps.length - 1) + ' 步 · ' + tail;
 }
@@ -988,11 +1420,13 @@ function enterReplay() {
   if (G.replay.active) return;
   if (G.replay.snaps.length < 2) { toast('先走几步再复盘'); return; }
   G.aiToken++; G.busy = false; G.thinking = null;   // 作废待执行的 AI 回合
+  G.adviceToken++; G.adviceFor = -1;                // 作废在途建议计算；退出复盘后重新算出子建议
   G.replay.base = cloneState(G.st);
   G.replay.active = true;
   $('overlay').classList.remove('show');
   $('startOverlay').classList.remove('show');
   $('helpOverlay').classList.remove('show');
+  $('drawOverlay').classList.remove('show');
   $('replayBar').classList.add('show');
   showReplay(G.replay.snaps.length - 1);
   toast('复盘模式：可逐步回看本局');
@@ -1003,6 +1437,7 @@ function exitReplay() {
   G.replay.active = false;
   G.st = G.replay.base;
   $('replayBar').classList.remove('show');
+  G.adviceFor = -1; G.advice = null; G.adviceToken++;   // 退出复盘 → 重新计算/显示出子建议
   render();
   if (!G.noAI && !G.st.winner && !G.st.draw) maybeAI();
 }
@@ -1019,8 +1454,12 @@ function toggleReplayPlay() {
 /* 结束原因文案 */
 function endReasonText(st) {
   if (st.draw) {
+    if (st.drawReason === 'agree') return '双方同意和棋';
+    if (st.drawReason === 'repeat') return '同一走法重复超过 ' + TL.REPEAT_LIMIT + ' 次，判和';
+    if (st.drawReason === 'chase') return '连续追杀同一棋子超过 ' + TL.CHASE_LIMIT + ' 次，判和';
+    if (st.drawReason === 'strength') return '双方子力相当，判和';
     const lim = st.DRAW_STREAK_LIMIT;
-    if (lim && st.noCaptureStreak >= lim) return '连续 ' + st.noCaptureStreak + ' 步无吃子';
+    if (lim && st.noCaptureStreak >= lim) return '连续 ' + st.noCaptureStreak + ' 步无吃子，判和';
     return '双方子力相当，判和';
   }
   if (st.winReason === 'flag') return '清雷后扛旗成功';
@@ -1051,11 +1490,55 @@ function finish() {
   ov.classList.add('show');
 }
 
+/* ══════════════ 提和 / 应和 ══════════════
+ * 玩家「提和」→ AI 用自己的引擎做静态评估（drawVerdict）决定接受/拒绝；
+ * AI 回合若判断局面接近和棋也会主动提和 → 弹窗并把「该不该接受」的分析写进提示。 */
+function offerDrawByPlayer() {
+  const st = G.st;
+  if (!st || st.winner || st.draw) return;
+  if (G.watch) { toast('观战模式不能提和'); return; }
+  if (st.phase !== 'PLAY') { toast('对局开始后才能提和'); return; }
+  if (G.replay.active || $('drawOverlay').classList.contains('show')) return;
+  if (st.currentSide !== G.human) { toast('轮到你时才能提和'); return; }
+  let v;
+  try { v = G.ai.drawVerdict(st, G.aiSide); } catch (e) { v = { accept: false, reason: '' }; }
+  const why = (v.reason || '').replace(/^我/, 'AI ');
+  if (v.accept) {
+    TL.agreeDraw(st);
+    G.drawNote = '你提出和棋，AI 接受（' + why + '）';
+    saveGame(); render(); finish();
+  } else {
+    G.drawNote = '你提出和棋，AI 拒绝（' + why + '）';
+    toast('AI 拒绝和棋：' + why);
+    renderReasonPanel();
+  }
+}
+function acceptDrawOffer() {
+  const st = G.st;
+  $('drawOverlay').classList.remove('show');
+  if (!st || st.winner || st.draw) return;
+  TL.agreeDraw(st);
+  G.pendingDraw = false;
+  G.drawNote = '你接受了 AI 的和棋提议';
+  G.busy = false; G.thinking = null;
+  saveGame(); render(); finish();
+}
+function declineDrawOffer() {
+  $('drawOverlay').classList.remove('show');
+  G.pendingDraw = false;
+  G.drawDeclinedAt = G.st ? G.st.history.length : -1;
+  G.drawNote = '你拒绝了 AI 的和棋提议';
+  G.busy = false;
+  renderReasonPanel();
+  if (!G.noAI) maybeAI();
+}
+
 /* ══════════════ 点击 ══════════════ */
 function onCellClick(key) {
   const st = G.st;
   if (G.busy || G.replay.active || $('helpOverlay').classList.contains('show')
-      || $('splashAd').classList.contains('show')) return;
+      || $('splashAd').classList.contains('show')
+      || $('drawOverlay').classList.contains('show')) return;
   if (st.winner || st.draw) return;
   if (G.watch) return;
   if (st.currentSide !== G.human) { toast('轮到对手了'); return; }
@@ -1122,6 +1605,31 @@ function maybeAI() {
     if (!G.watch && st2.currentSide === G.human) { G.busy = false; render(); return; }  // 观战中途退出
     // 观战时红方也要有对位的 AI（否则评估视角会与当前方不一致）
     const who = (G.watch && st2.currentSide === 'R') ? G.aiRed : G.ai;
+    // AI 主动提和：局面接近均势且进入后盘 / 临近无吃子判和（玩家拒绝后 12 步内不再提）
+    try {
+      if (st2.phase === 'PLAY' && (st2.history.length - G.drawDeclinedAt >= 12)
+          && who.drawVerdict(st2, who.side).offer) {
+        if (G.watch) {
+          const other = (who === G.ai) ? G.aiRed : G.ai;
+          if (other.drawVerdict(st2, other.side).accept) {
+            TL.agreeDraw(st2); G.busy = false; G.drawNote = '双方 AI 同意和棋';
+            render(); finish(); return;
+          }
+          G.drawDeclinedAt = st2.history.length;
+        } else {
+          const vAi = who.drawVerdict(st2, who.side);
+          const vh = G.advisor.drawVerdict(st2, G.human);
+          G.drawNote = 'AI 提和：' + (vh.accept ? '建议接受' : '建议拒绝');
+          $('drawSub').textContent = 'AI 认为局面接近和棋（' + vAi.reason.replace(/^我/, 'AI ') + '）。' +
+            (vh.accept ? '建议：接受和棋 —— ' : '建议：拒绝和棋 —— ') + vh.reason.replace(/^我/, '你') + '。';
+          G.pendingDraw = true;
+          G.busy = false; G.thinking = null;
+          $('drawOverlay').classList.add('show');
+          render();
+          return;   // 等玩家在弹窗选择；选择后重新进入 AI 回合
+        }
+      }
+    } catch (e) {}
     const a = who.choose(st2);
     const rc = who.lastChoice;
     if (!a) { G.busy = false; G.thinking = null; st2.winner = st2.currentSide === 'R' ? 'B' : 'R'; render(); finish(); return; }
@@ -1132,12 +1640,17 @@ function maybeAI() {
 }
 
 /* ══════════════ 开局 ══════════════ */
-function newGame(seed, skipAI) {
+function newGame(seed, skipAI, randomFirst) {
   layout();
+  // SETUP 期先回到「座位」口径（玩家坐 R 座、AI 坐 B 座），定色后再按连续同色归属分配颜色
+  G.human = 'R'; G.aiSide = 'B';
   G.seed = (seed === undefined) ? (Math.random() * 1e9 | 0) : seed;
   G.rng = mulberry32(G.seed);
+  // 谁先走随机：诊断模式（?seed= / ?selftest / ?advance / ?selfplay）固定红先以保证复现，正常对局 50/50
+  G.firstSide = (QS.has('seed') || (skipAI && !randomFirst)) ? 'R' : (Math.random() < 0.5 ? 'R' : 'B');
   G.st = newState(demoLayout());
   initialSetup(G.st, G.rng);
+  G.st.currentSide = G.firstSide;
   const temp = LEVELS[G.level].temp;
   G.ai = new HeuristicAI('B', mulberry32(G.seed * 7 + 13), G.watch ? 26 : temp);
   G.aiRed = new HeuristicAI('R', mulberry32(G.seed * 7 + 29), G.watch ? 26 : temp);
@@ -1146,6 +1659,8 @@ function newGame(seed, skipAI) {
   G.panelAI = null; G.panelAdv = null;
   G.sel = null; G.dests.clear();
   G.lastKey = null; G.lastSrc = null; G.popKey = null; G.busy = false;
+  G.drawNote = ''; G.pendingDraw = false; G.drawDeclinedAt = -1;
+  $('drawOverlay').classList.remove('show');
   G.replay = { active: false, snaps: [], idx: 0, base: null, timer: null };
   recordSnap(null, null, null, null, null);   // 第 0 步：开局快照
   G.aiToken++;                       // 作废上一局已排队的 AI 回合
@@ -1153,10 +1668,11 @@ function newGame(seed, skipAI) {
   $('reasonLog').classList.remove('show');
   $('overlay').classList.remove('show');
   $('modeTitle').textContent = '翻翻棋-' + LEVELS[G.level].name;
+  updateHudSides();
   buildBoard(); render();
   layout();   // 存量条填充后高度会变，再按实测重算一次棋盘尺寸
   if (!skipAI) {
-    toast('定色阶段：轮流翻任意暗子，连续两次同色即定色');
+    toast('定色阶段：轮流翻任意暗子，连续两次同色即定色 · ' + (G.firstSide === 'R' ? '你先探色' : 'AI 先探色'));
     maybeAI();
   }
 }
@@ -1168,6 +1684,7 @@ $('btnSound').addEventListener('click', () => {
   $('btnSound').classList.toggle('accent', !G.mute);
   if (!G.mute) { SFX.unlock(); SFX.move(); }
   toast(G.mute ? '音效已关闭' : '音效已开启');
+  saveGame();
 });
 $('btnNew').addEventListener('click', () => newGame());
 $('btnAgain').addEventListener('click', () => newGame());
@@ -1178,6 +1695,7 @@ $('btnLevel').addEventListener('click', () => {
   G.ai.temperature = LEVELS[G.level].temp;
   if (G.aiRed) G.aiRed.temperature = LEVELS[G.level].temp;   // 观战双 AI 同步难度
   toast('难度：' + LEVELS[G.level].name);
+  saveGame();
 });
 $('btnWatch').addEventListener('click', () => {
   G.watch = !G.watch;
@@ -1187,14 +1705,18 @@ $('btnWatch').addEventListener('click', () => {
   G.busy = false;
   G.thinking = null;
   if (G.watch) {
+    // 观战双 AI 固定按执色建引擎（R→aiRed / B→ai），不改写玩家已定色
     G.ai = new HeuristicAI('B', mulberry32(G.seed * 7 + 13), 26);
     G.aiRed = new HeuristicAI('R', mulberry32(G.seed * 7 + 29), 26);
-    G.human = 'R';
     toast('观战模式：双 AI 自动对战');
   } else {
+    // 退出观战：AI 引擎要按 AI 实际执色重建（旧版写死 'B'，玩家执蓝时视角会反）
+    G.ai = new HeuristicAI(G.aiSide, mulberry32(G.seed * 7 + 13), LEVELS[G.level].temp);
+    G.aiRed = new HeuristicAI(G.human, mulberry32(G.seed * 7 + 29), LEVELS[G.level].temp);
     toast('回到对局模式');
   }
   render();
+  saveGame();
   if (!G.st.winner && !G.st.draw && !G.busy) maybeAI();
 });
 
@@ -1203,8 +1725,9 @@ $('btnThink').addEventListener('click', () => {
   $('btnThink').classList.toggle('accent', G.think);
   if (!G.think) { $('reasonLog').classList.remove('show'); layout(); }
   else if (adviceActive() && G.advice) renderAdvice();          // 玩家回合：显示出子建议
-  else if (G.ai && G.ai.lastChoice) renderReason(G.ai.lastChoice, G.aiSide);
-  toast(G.think ? '思路已开启：AI 理由 + 你的出子建议' : '思路已关闭');
+  else if (adviceActive()) { G.adviceFor = -1; G.advice = null; render(); }   // 建议缺失 → 重排一次
+  toast(G.think ? '出子建议已开启' : '出子建议已关闭');
+  saveGame();
 });
 
 /* ══════════════ 使用说明 / 开屏广告 / 复盘按钮 ══════════════ */
@@ -1221,20 +1744,40 @@ function dismissSplash() {
   if (G.splashTimer) { clearInterval(G.splashTimer); G.splashTimer = null; }
 }
 function showSplash() {
-  // 仅在 APK 壳（?native=1）启动显示；自检/自博弈/诊断模式跳过，避免阻塞自动化
-  if (!QS.has('native') || QS.has('selftest') || QS_HAS_SELFPLAY
-      || QS_HAS_DEBUG || qAdv > 0) return;
+  // 开屏广告：自检/自博弈/诊断模式跳过，避免阻塞自动化；正常启动（APK 与网页）都展示
+  if (QS.has('selftest') || QS_HAS_SELFPLAY || QS_HAS_DEBUG || qAdv > 0) return;
+  // 原生广告 SDK 桥：APK 若注入 window.TLNativeAd.showSplash()，交给原生渲染（优量汇/穿山甲等）
+  try {
+    if (window.TLNativeAd && typeof window.TLNativeAd.showSplash === 'function') {
+      const shown = window.TLNativeAd.showSplash();
+      if (shown === true || shown === 'true') return;
+    }
+  } catch (e) {}
   const ov = $('splashAd');
   ov.classList.add('show');
   let left = 3;
   $('splashCount').textContent = String(left);
+  if (G.splashTimer) clearInterval(G.splashTimer);
   G.splashTimer = setInterval(() => {
     left--;
     if (left <= 0) dismissSplash();
     else $('splashCount').textContent = String(left);
   }, 1000);
 }
+function openAdLanding() {
+  // 广告落地页：原生桥优先；否则内置页内详情（离线包不跳外链）
+  try {
+    if (window.TLNativeAd && typeof window.TLNativeAd.openLanding === 'function') {
+      window.TLNativeAd.openLanding();
+      return;
+    }
+  } catch (e) {}
+  toast('广告落地页：军旗翻翻看 AI 陪练 · 广告位已接入，等待广告平台素材下发');
+}
 
+$('btnDraw').addEventListener('click', offerDrawByPlayer);
+$('btnDrawAccept').addEventListener('click', acceptDrawOffer);
+$('btnDrawDecline').addEventListener('click', declineDrawOffer);
 $('btnHelp').addEventListener('click', openHelp);
 $('btnHelpStart').addEventListener('click', openHelp);
 $('btnHelpClose').addEventListener('click', closeHelp);
@@ -1243,6 +1786,7 @@ $('btnSplashEnter').addEventListener('click', () => {
   dismissSplash();
   try { SFX.unlock(); } catch (e) {}
 });
+$('adLanding').addEventListener('click', openAdLanding);
 $('btnReplay').addEventListener('click', () => {
   if (G.replay.active) exitReplay(); else enterReplay();
 });
@@ -1274,9 +1818,9 @@ function autoAdvance(n) {
     if (!r.ok) break;
     G.lastKey = (a.kind === 'reveal') ? a.target : a.dst;
     G.lastSrc = (a.kind === 'move') ? a.src : null;
-    if (side === G.aiSide && rc) renderReason(rc, side);
     st.msg = r.msg;
     if (!st.winner && !st.draw) endOfTurn(st);
+    if (before === 'SETUP' && st.phase === 'PLAY' && !st.winner && !st.draw) st.currentSide = G.firstSide;
     recordSnap(a, side, atkP, tgtP, rc);
   }
   G.popKey = null;
@@ -1284,7 +1828,9 @@ function autoAdvance(n) {
   if (st.winner || st.draw) finish();
 }
 
-function onViewportChange() { layout(); drawRoads(); }
+/* 视口变化只跑 layout()：applyGeometry 在尺寸真的变了时会带正确的 cw/ch 重画道路。
+ * （曾写成 drawRoads() 漏传参 ⇒ cw/ch=undefined ⇒ 坐标 NaN ⇒ 一次 resize 后道路整层消失） */
+function onViewportChange() { layout(); }
 window.addEventListener('resize', onViewportChange);
 if (window.visualViewport) {
   if (window.visualViewport.addEventListener) window.visualViewport.addEventListener('resize', onViewportChange);
@@ -1423,45 +1969,50 @@ function runUiSelfTest() {
     }
   }
 
-  // 12) AI 思路面板（蓝方逐步理由）
+  // 12) 提示区：保留，但只显示红方建议，不再显示蓝方思路（12-31 用户要求）
   {
-    const fake = {
+    const fakeBlue = {
       phase: 'PLAY', side: 'B', depth: 2,
       desc: '司令(1,3)→(1,8)', label: '吃子', detail: '吃掉对方「团长」，净赚 +6',
       margin: 62, alts: [{ desc: '翻(2,5)', label: '探信息', gap: 62 }, { desc: '工兵(0,5)→(0,8)', label: '推进排雷', gap: 88 }],
     };
-    G.think = true;
-    renderReason(fake, 'B');
-    const el = $('reasonLog');
-    T('AI 思路面板显示', el.classList.contains('show'));
-    T('思路含决策与标签', /吃子/.test(el.textContent) && /司令\(1,3\)/.test(el.textContent));
-    T('思路含深度/领先次优', /搜索 2 层/.test(el.textContent) && /领先次优/.test(el.textContent));
-    T('思路含备选', /备选/.test(el.textContent));
-    // 关闭开关 → 隐藏
-    G.think = false; renderReason(fake, 'B');
-    T('关闭思路开关后隐藏', !el.classList.contains('show'));
-    G.think = true;
-  }
-
-  // 12b) 玩家出子建议：noAI 时不自动计算；面板可用「建议」标头渲染
-  {
-    // noAI 守卫：清零后 render 不得重新排程建议（noAI 时 adviceActive 恒 false）
-    G.adviceFor = -1; G.advice = null; render();
-    T('noAI 下不出建议', G.adviceFor === -1 && G.advice === null);
     const fakeAdv = {
       phase: 'PLAY', side: 'R', depth: 2,
       desc: '工兵(2,3)→(1,2)', label: '拆炸弹', detail: '用「工兵」换掉炸弹，拆除全场最大威胁',
       margin: 40, alts: [{ desc: '翻(0,8)', label: '探信息', gap: 40 }],
     };
-    // 同屏断言：临时打开 adviceActive 条件，验证蓝方思路与红方建议并列显示
+    const el = $('reasonLog');
     const noAI0 = G.noAI, adv0 = G.advisor, side0 = G.st.currentSide;
+    G.think = true;
+    G.panelAdv = null;
+    renderReason(fakeBlue, 'B');
+    T('蓝方思路不进提示区', !el.classList.contains('show'));
+    // noAI 守卫：清零后 render 不得重新排程建议（noAI 时 adviceActive 恒 false）
+    G.adviceFor = -1; G.advice = null; render();
+    T('noAI 下不出建议', G.adviceFor === -1 && G.advice === null);
     G.noAI = false; G.advisor = G.advisor || { side: 'R' };
     G.st.currentSide = G.human;
-    renderReason(fake, 'B');
     renderReason(fakeAdv, 'R', true);
-    const el2 = $('reasonLog');
-    T('蓝方思路与红方建议同屏显示', /蓝方思路/.test(el2.textContent) && /红方建议/.test(el2.textContent));
-    T('建议含决策与标签', /工兵\(2,3\)/.test(el2.textContent) && /拆炸弹/.test(el2.textContent));
+    T('提示区显示玩家建议', el.classList.contains('show') && /玩家建议/.test(el.textContent));
+    T('建议文案不再写死红方', !/红方建议/.test(el.textContent));
+    T('建议不含蓝方思路', !/蓝方思路/.test(el.textContent));
+    T('建议含决策与标签/深度/领先次优',
+      /工兵\(2,3\)/.test(el.textContent) && /拆炸弹/.test(el.textContent) &&
+      /搜索 2 层/.test(el.textContent) && /领先次优/.test(el.textContent));
+    T('建议不含备选（12-30 用户要求）', !/备选/.test(el.textContent));
+    T('建议补充局面要点（清雷进度/敌方明雷/暗子数）',
+      /局面：已清敌雷 \d\/3/.test(el.textContent) && /敌方已明雷/.test(el.textContent) && /暗子 \d+ 张/.test(el.textContent));
+    // 12-31 用户反馈：每步闪一下 → 提示区高度固定、内容未变不重建 DOM、棋盘不重建节点
+    const rChild = el.firstChild;
+    renderReason(fakeAdv, 'R', true);
+    T('提示区重复渲染不重建 DOM（防闪屏）', el.firstChild === rChild);
+    const cEl = cellEls.get(TL.K(2, 8)), cChild = cEl.firstChild;
+    render();
+    T('棋盘重复渲染不重建格子节点（防闪屏）', cEl.firstChild === cChild);
+    // 关闭开关 → 隐藏
+    G.think = false; renderReason(fakeAdv, 'R', true);
+    T('关闭建议开关后隐藏', !el.classList.contains('show'));
+    G.think = true;
     G.noAI = noAI0; G.advisor = adv0; G.st.currentSide = side0;
     $('reasonLog').classList.remove('show');
   }
@@ -1483,6 +2034,297 @@ function runUiSelfTest() {
   T('复盘可退出并恢复', !G.replay.active && !$('replayBar').classList.contains('show'));
   T('界面显示 AI 与玩家用户名',
     $('enemyName').textContent === 'AI' && document.querySelector('.hud.bottom .pname span').textContent === '玩家');
+
+  // 13) 底部重开按钮有可见文字；建议格带闪烁 class 与动画
+  T('重开按钮有文字（无空白图标）', $('btnNew').textContent.trim() === '重开');
+  {
+    const noAI0 = G.noAI, adv0 = G.advice, advFor0 = G.adviceFor, side0 = G.st.currentSide;
+    G.noAI = false; G.advisor = G.advisor || { side: 'R' };
+    G.st.currentSide = G.human;
+    G.advice = { rc: {}, act: { kind: 'move', src: TL.K(0, 0), dst: TL.K(0, 1) } };
+    G.adviceFor = G.st.history.length;   // 阻止 render 内重算覆盖注入的建议
+    render();
+    const srcEl = cellEls.get(TL.K(0, 0)), dstEl = cellEls.get(TL.K(0, 1));
+    T('建议起点/落点闪烁高亮',
+      !!srcEl && srcEl.classList.contains('advice') && !srcEl.classList.contains('advice-goal') &&
+      !!dstEl && dstEl.classList.contains('advice') && dstEl.classList.contains('advice-goal'));
+    let anim = '';
+    try { anim = getComputedStyle(dstEl, '::after').animationName || ''; } catch (e) {}
+    T('建议目标闪烁动画生效或静态绿框兜底', /adviceGoalFlash/.test(anim) || !anim);
+    // 同一格既是可落点(.dest)又是推荐落点(.advice-goal)：绿点必须仍居中（曾因两条 ::after 冲突跑到左上角）
+    const sel0 = G.sel, dests0 = new Map(G.dests);
+    G.sel = TL.K(0, 0);
+    G.dests = new Map([[TL.K(0, 1), { kind: 'move', src: TL.K(0, 0), dst: TL.K(0, 1) }]]);
+    render();
+    let al = '', at = '', aw = '';
+    try { const cs = getComputedStyle(dstEl, '::after'); al = cs.left; at = cs.top; aw = cs.width; } catch (e) {}
+    const cwPx = parseFloat(getComputedStyle(dstEl).width), chPx = parseFloat(getComputedStyle(dstEl).height);
+    T('可落点与推荐落点重合时绿点仍居中（34% 偏移 + 32% 尺寸）',
+      dstEl.classList.contains('dest') && dstEl.classList.contains('advice-goal') &&
+      Math.abs(parseFloat(al) - cwPx * 0.34) < 1.5 && Math.abs(parseFloat(at) - chPx * 0.34) < 1.5 &&
+      Math.abs(parseFloat(aw) - cwPx * 0.32) < 1.5);
+    G.sel = sel0; G.dests = dests0;
+    G.noAI = noAI0; G.advice = adv0; G.adviceFor = advFor0; G.st.currentSide = side0;
+    render();
+  }
+
+  // 14) 进程级持久化：序列化/反序列化无损 + 诊断模式不污染玩家存档
+  {
+    const sig = st => [...st.cellPiece].filter(x => x[1]).map(x => x[0] + ':' + x[1].side + x[1].rank).join('|')
+      + '#' + [...st.cellRevealed].filter(x => x[1]).map(x => x[0]).join('|')
+      + '#' + st.currentSide + '#' + st.phase;
+    const back = deserState(serState(G.st));
+    T('棋局序列化/反序列化无损', sig(back) === sig(G.st) && back.dead.length === G.st.dead.length);
+    T('诊断模式不读写玩家存档', persistDisabled() && saveGame() === false);
+  }
+  // 15) 参考图皮肤：圆形行营 + 橙黑斜纹铁路 + 蓝灰/橙红玩家栏
+  {
+    let railBg = '', campRadius = '', railBars = 0, roadLines = 0;
+    try {
+      railBg = getComputedStyle(document.querySelector('.roads .rl')).backgroundImage;
+      campRadius = getComputedStyle(cellEls.get(TL.K(1, 2)), '::before').borderRadius;
+      railBars = $('roads').querySelectorAll('.rl').length;
+      roadLines = $('roads').querySelectorAll('.rd').length;
+    } catch (e) {}
+    T('棋盘铁路为橙色（仿参考界面）', /245,\s*150,\s*31|#f5961f/i.test(railBg) || !railBg);
+    T('铁路带橙黑斜纹路障（仿参考界面）', railBars > 0 && /repeating-linear-gradient/.test(railBg));
+    T('公路/行营斜线已绘制', roadLines > 50);
+    T('行营为圆形（用户要求）', /50%/.test(campRadius) || !campRadius);
+    // 定色期底栏按需求显示中性灰（颜色未定）；这里临时去掉 side-none 验证橙红对局皮肤仍生效
+    const botHud = document.querySelector('.hud.bottom');
+    const hadNone = botHud.classList.contains('side-none');
+    botHud.classList.remove('side-none');
+    const skinBg = getComputedStyle(botHud).backgroundImage;
+    if (hadNone) botHud.classList.add('side-none');
+    T('玩家栏为蓝灰/橙红面板（仿参考界面）', skinBg.indexOf('196, 92, 44') >= 0);
+    const avB = document.querySelector('.avatar.enemy svg.avsvg');
+    const avR = document.querySelector('.avatar.me svg.avsvg');
+    T('玩家与 AI 各有独立头像', !!avB && !!avR && avB.innerHTML !== avR.innerHTML &&
+      !!avB.querySelector('#avBgB') && !!avR.querySelector('#avBgR'));
+  }
+  // 16) 随机先手机制：newGame 在无 ?seed= 时按 50/50 设置 firstSide 与 currentSide
+  {
+    const old = G.firstSide;
+    const seen = new Set();
+    let okSide = true;
+    for (let i = 0; i < 40; i++) {
+      newGame(undefined, true, true);
+      seen.add(G.firstSide);
+      if (G.st.currentSide !== G.firstSide) okSide = false;
+    }
+    T('新局先手随机（40 局覆盖红先与蓝先且同步 currentSide）', seen.has('R') && seen.has('B') && okSide);
+    G.firstSide = old;
+  }
+  // 17) 12-31 用户反馈：步数不再多算一步；棋子必须盖在道路上方；定色归属按连翻同色者
+  {
+    render();
+    const nHist = G.st.history.length;
+    const stp17 = $('stepText').textContent;
+    T('步数显示与已走步数一致（不再 +1）',
+      G.st.phase === 'SETUP'
+        ? /定色阶段 · 颜色未定/.test(stp17)
+        : stp17 === '第 ' + Math.max(1, nHist) + ' 步');
+    let zRoad = 99, zCell = '?', zPiece = 0, zPlate = '?';
+    try {
+      let pc = null, c0 = null;
+      for (const c of cellEls.values()) { pc = c.querySelector('.q, .p'); if (pc) { c0 = c; break; } }
+      if (!pc) { c0 = cellEls.get(TL.K(0, 0)); pc = c0.querySelector('.q, .p'); }
+      zRoad = +getComputedStyle($('roads')).zIndex || 0;
+      zCell = getComputedStyle(c0).zIndex;                       // 必须 'auto'：格子不能自建层叠上下文
+      zPlate = getComputedStyle(c0, '::before').zIndex;
+      zPiece = pc ? (+getComputedStyle(pc).zIndex || 0) : 0;
+    } catch (e) {}
+    T('层叠：道路(0) < 牌面(1) < 棋子(3)，格子不建层叠上下文（道路只露在缝隙）',
+      zCell === 'auto' && zPiece > (+zPlate || 0) && (zPlate !== 'auto' && +zPlate > zRoad) && zRoad >= 0);
+    // ① 玩家座位先翻红、AI 座位再翻红（连续同色）⇒ AI 执红，玩家执蓝
+    G.noAI = true; G.watch = false;
+    newGame(777, true);
+    const redCells = [...G.st.cellPiece].filter(([c, p]) => p && p.side === 'R' && !G.st.cellRevealed.get(c)).map(([c]) => c);
+    doAction({ kind: 'reveal', target: redCells[0] });
+    doAction({ kind: 'reveal', target: redCells[1] });
+    T('定色归属：AI 翻出连续红色 ⇒ AI 执红、玩家执蓝',
+      G.st.phase === 'PLAY' && G.aiSide === 'R' && G.human === 'B');
+    T('定色后 HUD 徽章随归属切换',
+      document.querySelectorAll('.hud .pname .badge')[1].classList.contains('blue'));
+    // ② AI 座位先翻蓝、玩家座位再翻蓝 ⇒ 玩家执蓝
+    newGame(779, true);
+    const blueCells = [...G.st.cellPiece].filter(([c, p]) => p && p.side === 'B' && !G.st.cellRevealed.get(c)).map(([c]) => c);
+    G.st.currentSide = 'B';
+    doAction({ kind: 'reveal', target: blueCells[0] });
+    doAction({ kind: 'reveal', target: blueCells[1] });
+    T('定色归属：玩家翻出连续蓝色 ⇒ 玩家执蓝、AI 执红',
+      G.st.phase === 'PLAY' && G.human === 'B' && G.aiSide === 'R');
+    T('定色后首步颜色按随机先手座位映射',
+      G.st.currentSide === 'B');   // 本局 firstSide=玩家座位R，触发者是玩家座位 ⇒ 首步执蓝
+    // ③ 开屏广告入口（原生桥 + 内置广告卡）
+    T('开屏广告元素与落地入口就绪', !!$('splashAd') && !!$('adLanding') && /开屏广告/.test($('splashAd').textContent));
+    // ④ 道路层健壮性：resize 后坐标仍有效（旧代码 drawRoads() 漏传参 → NaN → 道路整层消失）
+    window.dispatchEvent(new Event('resize'));
+    const rElems = document.querySelectorAll('#roads i');
+    let noNaN = rElems.length > 40;
+    for (const el of rElems) if (/NaN|undefined/.test(el.getAttribute('style') || '')) { noNaN = false; break; }
+    T('resize 后道路层坐标有效（无 NaN，防漏参）', noNaN);
+  }
+
+  // 18) 01-01 用户反馈：开局定色期颜色未定 / 复盘文案不重复 / 复盘不压提示区 / 在途建议作废复位
+  {
+    G.noAI = true; G.watch = false;
+    newGame(781, true);
+    const bd = document.querySelectorAll('.hud .pname .badge');
+    const topH = document.querySelector('.hud:not(.bottom)'), botH = document.querySelector('.hud.bottom');
+    T('定色期：双方徽章为「颜色未定」中性态',
+      G.st.phase === 'SETUP' && bd[0].classList.contains('undecided') && bd[1].classList.contains('undecided')
+      && !bd[0].classList.contains('red') && !bd[0].classList.contains('blue')
+      && !bd[1].classList.contains('red') && !bd[1].classList.contains('blue'));
+    T('定色期：上下栏无红/蓝归属底色',
+      topH.classList.contains('side-none') && botH.classList.contains('side-none')
+      && !topH.classList.contains('side-red') && !topH.classList.contains('side-blue')
+      && !botH.classList.contains('side-red') && !botH.classList.contains('side-blue'));
+    T('定色期：步数栏显示「定色阶段 · 颜色未定」', /颜色未定/.test($('stepText').textContent));
+    T('定色期：存量条无红/蓝阵营色且仍为全场合计',
+      !document.querySelector('#legendTop .seg.rev.R') && !document.querySelector('#legendTop .seg.rev.B')
+      && !document.querySelector('#legendBot .seg.rev.R') && !document.querySelector('#legendBot .seg.rev.B')
+      && document.querySelectorAll('#legendBot .seg').length === 25);
+
+    // 连续翻同色定色 → 恢复正常归属着色
+    const redCells = [...G.st.cellPiece]
+      .filter(([c, p]) => p && p.side === 'R' && !G.st.cellRevealed.get(c) && !isCamp(G.st.board, c)).map(([c]) => c);
+    doAction({ kind: 'reveal', target: redCells[0] });
+    doAction({ kind: 'reveal', target: redCells[1] });
+    T('定色后：HUD 恢复归属着色（不再中性）',
+      G.st.phase === 'PLAY' && !topH.classList.contains('side-none') && !botH.classList.contains('side-none')
+      && !bd[1].classList.contains('undecided') && (bd[1].classList.contains('red') || bd[1].classList.contains('blue')));
+    T('定色后：步数栏恢复「第 N 步」', /^第 \d+ 步/.test($('stepText').textContent));
+
+    // ② 复盘文案不重复坐标；复盘时提示区隐藏（旧版残留旧建议透在复盘条下面）
+    const anyAct = legalActions(G.st, G.st.currentSide)[0];
+    if (anyAct) {
+      doAction(anyAct, { desc: '某着法(1,2)→(2,1)', label: '机动', detail: '调整位置，等待战机' });
+      const sn = G.replay.snaps[G.replay.snaps.length - 1];
+      T('复盘快照 note 只放「标签：说明」（不重复棋步坐标）',
+        !!sn && sn.note === '机动：调整位置，等待战机' && !/→/.test(sn.note || ''));
+      G.noAI = true; G.busy = false;
+      $('reasonLog').classList.add('show');          // 人为让提示区处于显示态，验证复盘会把它收起
+      G.adviceFor = 999;
+      enterReplay();
+      const info = $('replayInfo').textContent;
+      T('复盘条只出现一次棋步箭头（desc 之外不再重复）',
+        (info.match(/→/g) || []).length === ((sn.desc.match(/→/g) || []).length) && /机动：调整位置/.test(info));
+      T('复盘模式隐藏提示区（不被复盘条盖住）', !$('reasonLog').classList.contains('show'));
+      T('进入复盘作废在途建议（adviceFor 复位，退出后会重算）', G.adviceFor === -1);
+      exitReplay();
+    }
+  }
+
+  // 19) 01-01 和棋规则 / 提和应和 / 新音效
+  {
+    T('音效：翻出军旗 / 扫雷 / 炸弹 接口就绪',
+      typeof SFX.flagReveal === 'function' && typeof SFX.mine === 'function' && typeof SFX.bomb === 'function');
+    T('提和按钮与应和弹窗就绪', !!$('btnDraw') && !!$('drawOverlay') && !!$('btnDrawAccept') && !!$('btnDrawDecline'));
+    G.noAI = true; G.watch = false;
+    newGame(783, true);
+    T('默认无吃子判和阈值为 50 步', G.st.DRAW_STREAK_LIMIT === 50);
+    T('和棋原因文案：重复走子/追杀/同意', /重复/.test(endReasonText({ draw: true, drawReason: 'repeat' }))
+      && /追杀/.test(endReasonText({ draw: true, drawReason: 'chase' }))
+      && /同意/.test(endReasonText({ draw: true, drawReason: 'agree' })));
+    // 定色进入对局 → 均势局面下玩家提和，AI 应接受（同意和棋）
+    const rc = [...G.st.cellPiece].filter(([c, p]) => p && p.side === 'R' && !G.st.cellRevealed.get(c)).map(([c]) => c);
+    doAction({ kind: 'reveal', target: rc[0] });
+    doAction({ kind: 'reveal', target: rc[1] });
+    G.st.currentSide = G.human;
+    const dv = G.advisor.drawVerdict(G.st, G.human);
+    T('和棋评估接口返回 accept/score/reason', typeof dv.accept === 'boolean' && typeof dv.score === 'number' && !!dv.reason);
+    T('提示区局面要点含「和棋评估」与无吃子进度', /和棋评估/.test(panelFactsHtml()) && /无吃子 \d+\/50/.test(panelFactsHtml()));
+    offerDrawByPlayer();
+    T('玩家提和：均势下 AI 接受 ⇒ 判和并标记双方同意',
+      G.st.draw === true && G.st.drawReason === 'agree' && /同意和棋/.test($('ovSub').textContent));
+  }
+
+  // 20) 01-01 用户要求：棋盘上下两个半区视觉分开（上 6 行 | 分隔带 | 下 6 行）
+  {
+    render();
+    const mid = $('midGap');
+    const box = document.querySelector('.boardbox');
+    const gapPx = G.ch * MIDGAP_R;
+    const topFirst = cellEls.get(TL.K(0, 11));   // 屏幕第 0 行
+    const upLast = cellEls.get(TL.K(0, 6));      // 上半区末行（屏幕第 5 行）
+    const dnFirst = cellEls.get(TL.K(0, 5));     // 下半区首行（屏幕第 6 行）
+    const dnLast = cellEls.get(TL.K(0, 0));      // 屏幕第 11 行
+    T('上下半区分隔带存在且高度 = ch×' + MIDGAP_R, !!mid && Math.abs(mid.offsetHeight - gapPx) < 1.2);
+    T('分隔带位于第 6/7 行之间（6×ch 处）且两半区隔开一个带',
+      Math.abs(parseFloat(mid.style.top) - 6 * G.ch) < 0.8 &&
+      Math.abs(dnFirst.offsetTop - (upLast.offsetTop + G.ch + gapPx)) < 1.2);
+    T('上半区 6 行 / 下半区 6 行无重叠且棋盘总高含分隔带',
+      Math.abs(topFirst.offsetTop) < 1 && Math.abs(upLast.offsetTop - 5 * G.ch) < 0.8 &&
+      Math.abs(dnLast.offsetTop - (11 * G.ch + gapPx)) < 1.2 &&
+      Math.abs(box.offsetHeight - (12 * G.ch + gapPx)) < 1.5);
+    let bridge = false;
+    for (const el of $('roads').querySelectorAll('.rl')) {
+      const t = parseFloat(el.style.top), h = parseFloat(el.style.height);
+      if (t <= 6 * G.ch + gapPx / 2 && t + h >= 6 * G.ch + gapPx / 2) { bridge = true; break; }
+    }
+    T('跨河铁路在分隔带上补桥面斜纹（河带不断线）', bridge);
+  }
+
+  // 21) 暗子身份概率推算：纯公开账本，残局收敛，不泄露具体格身份
+  {
+    const st = TL.newState(TL.demoLayout(), 300);
+    st.phase = 'PLAY'; st.currentSide = 'R'; st.dead = [];
+    st.cellPiece.set('3,10', TL.P('B', TL.BOMB));
+    st.cellPiece.set('2,11', TL.P('B', TL.BOMB));
+    st.cellPiece.set('4,10', TL.P('B', TL.MINE));
+    const used = {};
+    for (const p of st.cellPiece.values()) if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) {
+      for (let i = used[s + '|' + r] || 0; i < n; i++) st.dead.push([s, r]);
+    }
+    const line = beliefLine(st, 'R');
+    T('暗子推算显示残局概率收敛（敌暗 3 张 = 炸弹 2 张 67%）',
+      TL.hiddenPool(st).exact && /炸弹2\(67%\)/.test(line) && /身份高度收敛/.test(line));
+    T('暗子推算提示敌暗炸弹未全翻且不泄露具体暗格身份',
+      /敌暗炸弹 2 枚，未全翻出/.test(line) && !/3,10/.test(line));
+  }
+
+  // 22) 存量条三态清晰度（仿参考图：白格未翻 / 实色已翻 / 灰底×阵亡）
+  {
+    const stOld = G.st;
+    const st22 = TL.newState(TL.demoLayout(), 300);
+    st22.phase = 'PLAY'; st22.currentSide = 'R'; st22.dead = [];
+    for (const c of st22.board.cells) { st22.cellPiece.set(c, null); st22.cellRevealed.set(c, false); }
+    const rev22 = [['2,10','R','司令'], ['3,9','R','炸弹'], ['2,1','B','军旗'], ['0,4','B','地雷']];
+    for (const [c, s, r] of rev22) { st22.cellPiece.set(c, TL.P(s, r)); st22.cellRevealed.set(c, true); }
+    const used22 = {};
+    for (const p of st22.cellPiece.values()) if (p) used22[p.side + '|' + p.rank] = (used22[p.side + '|' + p.rank] || 0) + 1;
+    const dark22 = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) {
+      const left = n - (used22[s + '|' + r] || 0);
+      const keep = Math.min(left, 1);
+      for (let i = 0; i < keep; i++) dark22.push(TL.P(s, r));
+      for (let i = keep; i < left; i++) st22.dead.push([s, r]);
+    }
+    const cells22 = [...st22.board.cells].filter(c => !st22.cellPiece.get(c));
+    dark22.forEach((p, i) => st22.cellPiece.set(cells22[i], p));
+    G.st = st22;
+    buildLegend($('legendBot'), 'R');
+    const cols22 = [...$('legendBot').querySelectorAll('.lg')];
+    const labels22 = cols22.map(c => c.querySelector('.c').textContent);
+    T('存量条标签为单字简称（司军师旅团营连排兵炸雷旗）',
+      JSON.stringify(labels22) === JSON.stringify(RANK_ORDER.map(rk => SHORT1[rk])));
+    const inv22 = TL.pieceInventory(st22, 'R'), pool22 = TL.hiddenPool(st22);
+    const cnt22 = s => cols22.reduce((a, c) => a + c.querySelectorAll('.seg[data-state="' + s + '"]').length, 0);
+    const expectHidden = inv22.reduce((a, r) => a + r.alive - r.revealed, 0);
+    const expectRev = inv22.reduce((a, r) => a + r.revealed, 0);
+    const expectDead = st22.dead.filter(([s]) => s === 'R').length;
+    T('存量条三态计数 = 未翻/已翻/阵亡真值（未翻' + cnt22('hidden') + '/' + expectHidden +
+      ' 已翻' + cnt22('revealed') + '/' + expectRev + ' 阵亡' + cnt22('dead') + '/' + expectDead + '）',
+      pool22.exact && cnt22('hidden') === expectHidden && cnt22('revealed') === expectRev
+      && cnt22('dead') === expectDead && pool22.nR === expectHidden);
+    const deadEls22 = [...$('legendBot').querySelectorAll('.seg.dead')];
+    const cross22 = deadEls22.length > 0 && deadEls22.every(el => /×/.test(getComputedStyle(el, '::after').content));
+    T('阵亡格显示 × 叉号（CSS ::after）', cross22);
+    G.st = stOld;
+    buildLegend($('legendBot'), G.human);
+  }
 
   // 输出到覆盖层
   const ov = $('overlay'), card = ov.querySelector('.ovcard');
@@ -1575,15 +2417,18 @@ const autoStart = qAdv > 0 || QS.has('selftest') || QS_HAS_SELFPLAY;
 if (QS.has('native')) document.documentElement.classList.add('native-shell');
 ensureViewport();                 // 老内核忽略 meta viewport 时纠正（先于首次布局）
 newGame(qSeed, autoStart);
+const didRestore = restoreGame();     // 先读旧存档，再武装保存（否则开局会把存档覆盖）
+persistenceArmed = true;
+saveGame();
 if (QS_HAS_DEBUG) setupDebugPanel();
 if (QS.has('selftest')) runUiSelfTest();
 else {
   if (qAdv > 0) autoAdvance(qAdv);
   if (QS.has('pick')) autoPick();
-  if (!autoStart) $('startOverlay').classList.add('show');
+  if (!autoStart && !didRestore) $('startOverlay').classList.add('show');
 }
 showSplash();
-window.TLApp = { showSplash, dismissSplash, openHelp, closeHelp, enterReplay, exitReplay, showReplay, newGame, render, doAction, scheduleAdvice };
+window.TLApp = { showSplash, dismissSplash, openHelp, closeHelp, enterReplay, exitReplay, showReplay, newGame, render, doAction, scheduleAdvice, saveGame, restoreGame, SAVE_KEY };
 
 
 /* ═══ ?selfplay=N：全 UI 链路自博弈（人类路径 onCellClick + AI maybeAI）═══
