@@ -197,6 +197,10 @@ function newState(layout, drawLimit) {
     currentSide: 'R',
     phase: 'SETUP',
     lastFlippedSide: null,
+    /* 24 轮定色：按「座位」记录各自上一次探出的颜色。
+     *   同一方连续两次探出同色 ⇒ 该方执该色；不同人之间连出同色不定色。 */
+    setupOwnLast: { R: null, B: null },
+    setupColor: null,
     setupFlipped: new Set(),
     peekLog: [],
     cellPiece: new Map(),
@@ -231,6 +235,7 @@ function initialSetup(st, rng) {
   for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
   st.setupFlipped.clear(); st.peekLog = [];
   st.phase = 'SETUP'; st.lastFlippedSide = null;
+  st.setupOwnLast = { R: null, B: null }; st.setupColor = null;
   st.currentSide = 'R';
   st.redMinesCleared = st.blueMinesCleared = 0;
   st.noCaptureStreak = 0; st.draw = false; st.winner = null; st.winReason = null; st.history = [];
@@ -397,15 +402,20 @@ function doReveal(st, action) {
     st.setupFlipped.add(pos);
     st.peekLog.push([pos, s, piece.rank]);
     if (st.peekLog.length > 8) st.peekLog = st.peekLog.slice(-8);
+    st.lastFlippedSide = s;
 
-    if (st.lastFlippedSide === null) {
-      st.lastFlippedSide = s;
-    } else if (st.lastFlippedSide === s) {
+    /* 24 轮：定色必须是「同一方连续两次探出同色」，不是跨方连出同色。
+     *   例：玩家翻红→AI 翻红 不定色；玩家再翻蓝、AI 再翻蓝 ⇒ AI 执蓝。
+     *   只有某座位自己上一枚探出的颜色 == 本枚，才锁定该色并进入 PLAY。 */
+    const actor = st.currentSide;
+    if (!st.setupOwnLast) st.setupOwnLast = { R: null, B: null };
+    if (st.setupOwnLast[actor] === s) {
       st.phase = 'PLAY';
-      st.lastFlippedSide = null;
+      st.setupColor = s;
+      st.setupOwnLast = { R: null, B: null };
       st.setupFlipped.clear();
     } else {
-      st.lastFlippedSide = s;
+      st.setupOwnLast[actor] = s;
     }
     st.turnRevealed = true;
     st.history.push(action);
@@ -930,6 +940,8 @@ function cloneState(st) {
     currentSide: st.currentSide,
     phase: st.phase,
     lastFlippedSide: st.lastFlippedSide,
+    setupOwnLast: st.setupOwnLast ? { R: st.setupOwnLast.R, B: st.setupOwnLast.B } : { R: null, B: null },
+    setupColor: st.setupColor || null,
     setupFlipped: new Set(st.setupFlipped),
     // ⚠ peekLog 必须新数组（10-21 P0）：doReveal 的 SETUP 分支会 st.peekLog.push()，
     //   兄弟子树共用同一引用会把 A 分支的定色流水混进 B 分支的信念里。
@@ -1212,6 +1224,14 @@ const W = {
   ROOT_CAMP_BIG_FIT: 14,     // 团长及以上去占/逼近雷旗旁营（大子镇守桥头堡，能出击）
   ROOT_CAMP_OPENING: 18,     // 开局（暗子多、campFactor≈1）抢空营/营位升级的额外优先级
   ROOT_CAMP_MID_ABANDON: 1.5,// 弃中营（2,3/2,8）去非中营的根层扣回倍数（×EVAL_CAMP_CENTER）
+  /* ── 24 轮：中营 (2,3)/(2,8) 是全场控制力最强的营，绝不能为「让营升级」丢掉 ──
+   *   用户截图：蓝旅长坐中营 (2,8) 被建议挪去 (3,9)，下一手红连长立即抢进中营。
+   *   旧逻辑把「旧营旁有更大己方明子」当成交接成立，却没算对手下一手抢先；
+   *   且抢营升级加分(≈140) 远超弃中营扣回(30) ⇒ 中营必丢。
+   *   ⇒ 只在三类明确合算目的（挪炸弹炸大子 / 吃敌明工兵 / 小子碰敌明炸弹，
+   *     另加安全净赚吃子）才放行离中营；其余一律硬罚并禁止抢营加分。 */
+  ROOT_CENTER_CAMP_HOLD_PEN: 175, // 根层：非合算离中营硬罚（压过全部抢营升级加分）
+  CENTER_CAMP_LEAVE_PEN: 155,     // 动作分：同上（_scorePlainMove 尺度）
   ROOT_CAMP_ESCAPE_BIAS: 22,// 根层：原地会被敌明子吃 → 进营避险
   /* ── 21 轮：未入营大子旁的翻子风险 / 敌炸弹清零后司令主动出击 ─────────────
    *   用户反馈：「对方炸弹未全部翻出时，去翻没入营的司令/军长边上的棋要小心，可能
@@ -1323,6 +1343,15 @@ const W = {
    *   默认值由多局 A/B（_ab13.js --feat ROOT_PREDICT_PEN_K=…:0）决定 —— 见下方实测注释。 */
   ROOT_PREDICT_PEN_K: 0,     // 0=关闭；1=按被吃子子力全额扣（A/B 结论见轮次报告）
   ROOT_PREDICT_PEN_CAP: 30,  // 单候选扣分上限（evaluate 量纲；≈ 司令 22.7 的 1.3 倍）
+  /* ── 23 轮：把暗子身份概率分布（hiddenBelief，纯公开账本）直接接入下一步规划 ──
+   *   不在提示区单列概率表；而是由 _beliefPlan 算出每个根候选的概率期望分，
+   *   经 ROOT_BELIEF_PLAN_K 并入 _rootExtra，真实改变选点。两条新信息：
+   *   ① 翻格：按双方暗子兵种概率算情报期望，身份收敛（残局只剩几张）时放大；
+   *   ② 走子：大子落点邻接暗格按「敌暗炸弹概率 × 收敛度」折成暴露期望罚。 */
+  ROOT_BELIEF_PLAN_K: 1,          // 概率规划期望并入根层候选分的系数
+  BELIEF_PLAN_CERT_K: 1.2,        // 收敛增益：maxProb 越高（暗子越少），概率指向越明确
+  BELIEF_PLAN_REVEAL_K: 3,        // 翻格情报期望 → 根层分（INFO_WEIGHT 量纲 2~10）
+  BELIEF_PLAN_BOMB_EXPOSE_K: 0.03,// 大子邻暗格炸弹暴露期望 → 根层分（matval 量纲）
   ROOT_ENG_IDLE_LEAVE_PEN: 55,  // 根层：工兵无真实目标（已明敌雷/旗门已开）却离开行营的罚
   ROOT_CAMP_IDLE_LEAVE_PEN: 60, // 根层：任何子「无明确目标就离营到非营空地」的罚（×1，仅大子另用 BIG）
                                 //   ⚠ 必须 > 中级难度抖动上限 26，否则排长/连长离营会被 jitter 翻上来
@@ -1577,6 +1606,8 @@ class HeuristicAI {
     this._predCache = null;    // 19 轮：根层「预测→决策」扣分缓存（一次 choose 内按动作 key 复用）
     this._ivMax = 0;            // 翻格信息价值缓存（按 state 引用，避免每候选重建 Belief）
     this._ivSt = null;
+    this._beliefNow = null;     // 23 轮：hiddenBelief 单槽缓存（按 state 引用）
+    this._beliefNowSt = null;
   }
 
   /* ═══════════ 主入口：定色期 expectimax / 对局期 α-β（中等强度）═══════════ */
@@ -1592,6 +1623,7 @@ class HeuristicAI {
      *   失败 → 整棵搜索树用降级池（实测 143 次建世界有 38 次为空）。
      *   ⇒ 入口一律清，生命周期严格限制在一次 choose 内。 */
     this._poolNow = null; this._poolNowSt = null;
+    this._beliefNow = null; this._beliefNowSt = null;
     this._ivSt = null;
     this._world = null;
     this._predCache = null;
@@ -1717,6 +1749,11 @@ class HeuristicAI {
     ranked.sort((x, y) => y.s - x.s);
     const best = ranked[0].a;
     this.lastChoice = this._explainPlay(st, ranked, depthDone);       // 蓝方逐步理由
+    /* 23 轮：把本步用到的概率规划依据附在决策上（UI 只显示一句依据，不单列概率表） */
+    {
+      const bp = this._beliefPlan(st, side, best, this._belief(st));
+      if (bp.why) this.lastChoice.plan = bp;
+    }
     /* 18 轮：对最佳着法做「对手最强回应」预测（只读公开信息，仅用于思路面板）。 */
     {
       const st2f = this._simulate(st, side, best);
@@ -2050,12 +2087,22 @@ class HeuristicAI {
   _staticBest(st, side, acts) {
     this._pool(st);
     this._poolNowSt = st;
-    let best = acts[0], bs = -Infinity;
+    const bel = this._belief(st);
+    let best = acts[0], bs = -Infinity, bp = null;
     for (const a of acts) {
-      const s = this._scoreRaw(st, a, side);
-      if (s > bs) { bs = s; best = a; }
+      // 23 轮：预算截断兜底也必须把暗子概率期望算进去，且给出本步规划依据
+      const p = this._beliefPlan(st, side, a, bel);
+      const s = this._scoreRaw(st, a, side) + p.ev * W.ROOT_BELIEF_PLAN_K;
+      if (s > bs) { bs = s; best = a; bp = p; }
     }
+    this.lastChoice = {
+      phase: 'PLAY', side, depth: 0,
+      desc: best.kind === 'reveal' ? ('翻(' + best.target + ')') : (best.src + '>' + best.dst),
+      label: '静态最优', detail: '按子力、战术与暗子概率期望取最优', margin: null, alts: [],
+    };
+    if (bp && bp.why) this.lastChoice.plan = bp;
     this._poolNow = null; this._poolNowSt = null;
+    this._beliefNow = null; this._beliefNowSt = null;
     return best;
   }
 
@@ -2147,6 +2194,56 @@ class HeuristicAI {
     return a.kind === 'reveal' ? 'r' + a.target : 'm' + a.src + '>' + a.dst;
   }
 
+  /* 同一次评估内复用 hiddenBelief（纯公开账本：编制−已明存活−dead，不读暗格身份）。 */
+  _belief(st) {
+    if (this._beliefNowSt !== st) {
+      this._beliefNow = hiddenBelief(st);
+      this._beliefNowSt = st;
+    }
+    return this._beliefNow;
+  }
+
+  /* 23 轮：下一步规划的显式概率期望（用户要求「暗子概率不单列，用在规划计算中」）。
+   *   返回 {ev, why}：ev 直接并入根层候选分；why 只写本步一句计算依据，不列概率清单。
+   *   概率来源 hiddenBelief：逐格均匀无位置先验，残局暗子少时身份分布自然收敛。 */
+  _beliefPlan(st, side, a, bel) {
+    const opp = side === 'R' ? 'B' : 'R';
+    const bs = bel.perSide[side], bo = bel.perSide[opp];
+    const tot = bs.n + bo.n;
+    if (!tot) return { ev: 0, why: '' };
+    const pOpp = bo.n / tot;
+    const cert = 1 + W.BELIEF_PLAN_CERT_K * (bo.top ? bo.top.prob : 0);
+    const sumInfo = b => b.list.reduce((s, x) => s + x.prob * (INFO_WEIGHT[x.rank] || 0), 0);
+    let ev = 0, why = '';
+    if (a.kind === 'reveal') {
+      // 翻出敌暗子的情报期望 − 翻出己方暗子的暴露代价；身份收敛时放大
+      ev = (pOpp * sumInfo(bo) - (1 - pOpp) * sumInfo(bs) * 0.25)
+           * cert * W.BELIEF_PLAN_REVEAL_K;
+      if (bo.top && bo.top.prob >= 0.5) {
+        why = '按暗子概率推算，敌方剩余 ' + bo.n + ' 张中「' + bo.top.rank + '」占 ' +
+              Math.round(bo.top.prob * 100) + '%，本步翻格期望 ' + (ev >= 0 ? '+' : '') + ev.toFixed(1) + ' 分';
+      }
+    } else {
+      // 大子落点邻接暗格：按敌暗炸弹概率 × 收敛度折成暴露期望罚（全新信息，不改明子交战）
+      const atk = st.cellPiece.get(a.src);
+      if (atk && matval(atk) >= 500 && !isCamp(st.board, a.dst)) {
+        let darkNb = 0;
+        for (const nb of st.board.roads.get(a.dst) || []) {
+          const q = st.cellPiece.get(nb);
+          if (q && !st.cellRevealed.get(nb) && !isCamp(st.board, nb)) darkNb++;
+        }
+        const bombRow = bo.list.find(x => x.rank === BOMB);
+        const pBomb = (bombRow ? bombRow.prob : 0) * pOpp;
+        if (darkNb && pBomb > 0) {
+          ev = -Math.min(darkNb, 2) * pBomb * cert * matval(atk) * W.BELIEF_PLAN_BOMB_EXPOSE_K;
+          if (ev < -3) why = '落点邻接 ' + darkNb + ' 个暗格，敌暗炸弹概率 ' +
+            Math.round(pBomb * 100) + '% ⇒ 暴露期望 ' + ev.toFixed(1) + ' 分';
+        }
+      }
+    }
+    return { ev, why };
+  }
+
   /* 根层与搜索无关的偏置总和（19 轮从 _rootRank 拆出：PVS 必须在搜索之前知道阈值偏移）。
    *   ⚠ 所有项只读公开信息、只依赖 st/a 与即时分 inst，与搜索值无关 —— 别在这里依赖 s。 */
   _rootExtra(st, side, a, ctx) {
@@ -2214,14 +2311,19 @@ class HeuristicAI {
     }
     if (a.kind === 'move') {
       const atk = st.cellPiece.get(a.src), dfn = st.cellPiece.get(a.dst);
-      if (!dfn && atk && isCamp(st.board, a.dst) && !isCamp(st.board, a.src)) {
+      // 24 轮：中营是控制力最强的营；非合算离开直接硬罚并禁掉全部抢营正激励
+      const leavingCenter = !!(atk && this._isCenterCamp(a.src) && !this._isCenterCamp(a.dst));
+      const centerOK = leavingCenter && this._centerExitAllowed(st, a, atk, dfn, side);
+      if (leavingCenter && !centerOK) s -= W.ROOT_CENTER_CAMP_HOLD_PEN * campFactor(st);
+      if (!dfn && atk && isCamp(st.board, a.dst) && !isCamp(st.board, a.src)
+          && (!leavingCenter || centerOK)) {
         s += W.ROOT_CAMP_ENTER_BIAS * campFactor(st);   // 开局抢营优先级高，残局随 campFactor 衰减
         if (W.ROOT_CAMP_ESCAPE_BIAS && this._recaptureRisk(st, a.src, side, atk) > 0) {
           s += W.ROOT_CAMP_ESCAPE_BIAS;
         }
       }
       /* 20 轮：雷/旗旁营与营位交接（含营→营换位），开局抢营的核心导向 */
-      if (!dfn && atk && isCamp(st.board, a.dst)) {
+      if (!dfn && atk && isCamp(st.board, a.dst) && (!leavingCenter || centerOK)) {
         const cf = campFactor(st);
         const cs = this._campStrategic(st, a.dst, side);
         const hand = isCamp(st.board, a.src) && this._campHandoff(st, a.src, side, atk);
@@ -2265,7 +2367,8 @@ class HeuristicAI {
       }
       // 01-01 用户反馈：行营内不可被吃，离营到空地必须有明确目标
       if (W.ROOT_CAMP_IDLE_LEAVE_PEN && atk && !dfn
-          && isCamp(st.board, a.src) && !isCamp(st.board, a.dst)) {
+          && isCamp(st.board, a.src) && !isCamp(st.board, a.dst)
+          && (!leavingCenter || centerOK)) {
         const ap = isEngineer(atk) ? this._approachBonus(st, a.src, a.dst, side) : 0;
         const hunt = isBomb(atk) ? this._bombHuntBonus(st, a.src, a.dst, side) : 0;
         const hap = this._huntApproach(st, a.src, a.dst, atk, side);   // 逼近敌明工兵/炸弹
@@ -2309,6 +2412,8 @@ class HeuristicAI {
     }
     /* 19 轮：预测 → 决策。对手一步可吃我方子 ⇒ 按子力折损扣分（缓存于一次 choose 内） */
     if (W.ROOT_PREDICT_PEN_K) s -= this._predictPenalty(st, side, a);
+    /* 23 轮：暗子概率分布直接并入下一步规划（不单列，真改候选分） */
+    if (W.ROOT_BELIEF_PLAN_K) s += this._beliefPlan(st, side, a, this._belief(st)).ev * W.ROOT_BELIEF_PLAN_K;
     return s;
   }
 
@@ -2463,13 +2568,19 @@ class HeuristicAI {
      *   这里给进空营的走法单独留 2 个名额（不占用 combat/reveal/move 配额）。 */
     /* 进空营（保险箱）与「关键堵营」的营→营换位都属强制防守着法，单独留名额；
      * 旧版只收营外→营，中营师长→边营堵敌的换位连候选都进不去。 */
-    const campMoves = moves.filter(a => isCamp(st.board, a.dst)
+    // 24 轮：非合算离中营不进普通走子/抢营候选（防对手一步抢进中营）
+    const safeMoves = moves.filter(a => {
+      const p = st.cellPiece.get(a.src);
+      return !(p && this._isCenterCamp(a.src) && !this._isCenterCamp(a.dst)
+        && !this._centerExitAllowed(st, a, p, st.cellPiece.get(a.dst), side));
+    });
+    const campMoves = safeMoves.filter(a => isCamp(st.board, a.dst)
       && (!isCamp(st.board, a.src) || this._isCriticalCampBlock(st, a.dst, side, a.src)
           || this._isCampUpgrade(st, a, side)));
     const pooled = [];
     pooled.push(...top(combats, Math.max(K, W.CAND_COMBAT_K)));
     pooled.push(...top(reveals, W.CAND_REVEAL_K));
-    pooled.push(...top(moves, W.CAND_MOVE_K));
+    pooled.push(...top(safeMoves, W.CAND_MOVE_K));
     pooled.push(...top(campMoves, W.CAND_CAMP_K));
 
     const res = [], seen = new Set();
@@ -2988,6 +3099,7 @@ class HeuristicAI {
     const prev = this.side;
     this.side = side;
     this._poolNow = null; this._poolNowSt = null;
+    this._beliefNow = null; this._beliefNowSt = null;
     let score = 0;
     try { score = this._evaluate(st, false); } catch (e) { score = 0; }
     this.side = prev;
@@ -3180,6 +3292,11 @@ class HeuristicAI {
     const atk = st.cellPiece.get(a.src);
     const tgt = st.cellPiece.get(a.dst);
     const rev = st.cellRevealed.get(a.dst);
+    if (atk && this._isCenterCamp(a.src) && !this._isCenterCamp(a.dst)
+        && !this._centerExitAllowed(st, a, atk, (tgt && tgt.side !== side && rev) ? tgt : null, side)) {
+      return { label: '弃中营',
+        detail: '离开控制力最强的中营且无挪炸弹炸大子/吃工兵/小子碰炸弹/安全净赚等合算目的，对方下一步即可抢进' };
+    }
     if (tgt && tgt.side !== side && rev) {
       if (isFlag(tgt)) return { label: '扛旗', detail: '对方 3 雷已清，直接扛旗取胜' };
       if (isMine(tgt)) return isBomb(atk)
@@ -3479,15 +3596,51 @@ class HeuristicAI {
     return { flag, mine, val: flag * W.ROOT_CAMP_FLAG_BIAS + mine * W.ROOT_CAMP_MINE_BIAS };
   }
 
-  /* 营→营「让营交接」：所让出的旧营旁有更大的己方已翻明可动子，下一手即可接手。
-   *   用户截图：红旅长 (3,2)→(1,2)，把 (3,2) 让给 (4,2) 的师长。 */
+  /* 营→营「让营交接」：旧营旁有更大的己方已翻明可动子可接手，且对手下一手抢不到旧营。
+   *   24 轮补漏：我方走完这手就轮到对手；若对手已有明子一步能进旧营，
+   *   己方大子根本来不及接手（截图蓝旅长让中营 (2,8)，红连长一步抢进）⇒ 交接不成立。 */
   _campHandoff(st, srcKey, view, atk) {
     if (!isCamp(st.board, srcKey) || !atk || !isMovable(atk)) return false;
+    const opp = view === 'R' ? 'B' : 'R';
+    for (const nb of st.board.roads.get(srcKey) || []) {
+      const q = st.cellPiece.get(nb);
+      if (q && q.side === opp && isMovable(q) && st.cellRevealed.get(nb)) return false;
+    }
     for (const nb of st.board.roads.get(srcKey) || []) {
       const q = st.cellPiece.get(nb);
       if (q && q.side === view && isMovable(q) && st.cellRevealed.get(nb)
           && matval(q) > matval(atk)) return true;
     }
+    return false;
+  }
+
+  /* 24 轮：离开中营 (2,3)/(2,8) 的合算目的（只读公开信息，换边对称）：
+   *   ① 挪炸弹去边营/格，一步可炸敌明司令/军长（≥700），或炸弹直接吃之；
+   *   ② 吃掉敌明工兵；
+   *   ③ 用小子（<500）碰敌明炸弹；
+   *   ④ 安全净赚吃子（combat='A'、无反吃、吃到的子价值 ≥ 攻击子）。
+   *   其余离中营一律禁止抢营加分并硬罚，防对手连长一步抢走中营。 */
+  _centerExitAllowed(st, a, atk, dfn, side) {
+    if (!atk) return false;
+    const opp = side === 'R' ? 'B' : 'R';
+    if (dfn && dfn.side === opp && st.cellRevealed.get(a.dst)) {
+      if (isEngineer(dfn)) return true;                                    // ②
+      if (isBomb(atk) && matval(dfn) >= 700) return true;                 // ①
+      if (!isBomb(atk) && matval(atk) < 500 && isBomb(dfn)) return true;  // ③
+      if (combat(atk, dfn) === 'A'
+          && this._recaptureRisk(st, a.dst, side, atk) === 0
+          && this._hval(dfn.rank) >= this._hval(atk.rank)) return true;   // ④
+      return false;
+    }
+    if (isBomb(atk)) {                                                    // ① 挪炸弹到能炸大子的格
+      for (const nb of st.board.roads.get(a.dst) || []) {
+        const q = st.cellPiece.get(nb);
+        if (q && q.side === opp && st.cellRevealed.get(nb)
+            && isMovable(q) && matval(q) >= 700) return true;
+      }
+    }
+    // ⑤ 关键堵营：目标营是敌明大子唯一进营口，且让出的中营下一手无人能进 ⇒ 实际不丢中营
+    if (!dfn && this._isCriticalCampBlock(st, a.dst, side, a.src)) return true;
     return false;
   }
 
@@ -3933,6 +4086,11 @@ class HeuristicAI {
     if (atk && !campToCamp) score += this._huntApproach(st, a.src, a.dst, atk, me);
     if (atk) {
       const cf = campFactor(st);
+      // 24 轮：中营非合算离开 = 把控制力最强的营送给对手一步抢走，硬罚
+      const dfn = st.cellPiece.get(a.dst);
+      const leavingCenter = !!(this._isCenterCamp(a.src) && !this._isCenterCamp(a.dst));
+      const centerOK = leavingCenter && this._centerExitAllowed(st, a, atk, dfn, me);
+      if (leavingCenter && !centerOK) score -= W.CENTER_CAMP_LEAVE_PEN * cf;
       // 开局抢地：从营外一步进空营（营内明子不可吃）。
       // 只认"营外→营内"，营间互跳不加分，防止空营来回穿梭刷分导致僵局
       if (!srcCamp && dstCamp && !st.cellPiece.get(a.dst)) {
@@ -3964,7 +4122,7 @@ class HeuristicAI {
         let pen = W.CAMP_LEAVE * cf;
         const hunt = isBomb(atk) ? this._bombHuntBonus(st, a.src, a.dst, me) : 0;
         const hap = this._huntApproach(st, a.src, a.dst, atk, me);
-        const upStep = this._campUpgradeStep(st, a, atk, me);
+        const upStep = (!leavingCenter || centerOK) ? this._campUpgradeStep(st, a, atk, me) : 0;
         if ((isEngineer(atk) && this._approachBonus(st, a.src, a.dst, me) > 0) || hunt > 0 || hap > 0 || upStep > 0) pen *= 0.35;
         // 12-30 用户棋感：炸弹是最稀缺的猎杀资源 —— 没有 ≥师长 明目标就离营（守营等目标
         //   比乱跑值钱），在 CAMP_LEAVE 之上再加 BOMB_IDLE_LEAVE_PEN。
@@ -3991,8 +4149,8 @@ class HeuristicAI {
         const blkSwitch = this._campBlockCount(st, a.dst, me);
         // 关键堵营（含「让出的旧营下一手无人能进」的营→营换位）全额豁免抖动与弃中营罚；
         // 普通阻营减半。旧版把营→营一律排除，导致中营师长→边营堵刚翻出的敌师长被罚 −58。
-        const upgrade = this._isCampUpgrade(st, a, me);   // 20 轮：雷/旗旁营或给大子让营
-        if ((blkSwitch > 0 && this._isCriticalCampBlock(st, a.dst, me, a.src)) || upgrade) jit = 0;
+        const upgrade = (!leavingCenter || centerOK) && this._isCampUpgrade(st, a, me); // 20 轮：雷/旗旁营或给大子让营
+        if ((!leavingCenter || centerOK) && (blkSwitch > 0 && this._isCriticalCampBlock(st, a.dst, me, a.src)) || upgrade) jit = 0;
         else {
           // 普通阻营减半只对「营外→营」成立；营→营若不是关键堵营/营位升级
           //   就是纯弃营，吃全额互跳 + 弃中营罚
