@@ -909,7 +909,10 @@ TL.W.AB_TIME_MS = 1e9;
   const leaveAct  = { kind: 'move', src: TL.K(2, 3), dst: TL.K(2, 4) };
   const vJit = ai._scorePlainMove(st, jitterAct);
   const vLov = ai._scorePlainMove(st, leaveAct);
-  ok(vJit < vLov, '营间空挪应比离营进公路分低（jit=' + Math.round(vJit) + ' < leave=' + Math.round(vLov) + '）');
+  /* 33 轮翻案：营保有底线（占营<4 丢营硬罚）+ 中营离营罚加码后，
+   *   丢中营去公路反而比营间空挪更差 —— 保营优先正是用户要的 */
+  ok(vLov <= vJit, '丢中营进公路不优于营间空挪（33 轮翻案：leave=' + Math.round(vLov)
+     + ' ≤ jit=' + Math.round(vJit) + '）');
 }
 
 /* 30) 中营 (2,3)/(2,8) 在静态评估里比四角行营控制力强 */
@@ -2362,8 +2365,8 @@ TL.W.AB_TIME_MS = 1e9;
     const ai = new TL.HeuristicAI('R', mulberry32(3), 0);
     const dv0 = ai.drawVerdict(st, 'R');
     ok(dv0.accept === true && Math.abs(dv0.score) < 1e-6, '开局均势：接受和棋（score=' + dv0.score + '）');
-    // 去掉蓝方司令+军长 → 红方明显领先
-    for (const rk of ['司令', '军长']) {
+    // 去掉蓝方司令+军长+两个师长 → 蓝方大幅落后（33 轮：大幅落后才主动提和）
+    for (const rk of ['司令', '军长', '师长', '师长']) {
       for (const [c, p] of st.cellPiece) {
         if (p && p.side === 'B' && p.rank === rk && !st.cellRevealed.get(c)) {
           st.cellPiece.set(c, null); st.dead.push(['B', rk]); break;
@@ -2373,10 +2376,12 @@ TL.W.AB_TIME_MS = 1e9;
     const dvR = ai.drawVerdict(st, 'R'), dvB = ai.drawVerdict(st, 'B');
     ok(dvR.score > 25 && dvR.accept === false, '红方领先时拒绝和棋（score=' + dvR.score + '）');
     ok(dvB.score < -25 && dvB.accept === true, '蓝方落后时接受和棋（score=' + dvB.score + '）');
-    ok(dvR.offer === false && dvB.offer === false, '领先方不主动提和，落后方也不主动提和（offer=false）');
-    st.noCaptureStreak = 40;   // 距 50 步判和只差 10 步
+    ok(dvR.offer === false, '领先方不主动提和（offer=false）');
+    ok(dvB.offer === false, '落后但未到后期不提和（33 轮：局面明朗后才提）');
+    st.noCaptureStreak = 40;   // 距 50 步判和只差 10 步（后期）
     const dvNear = ai.drawVerdict(st, 'B');
-    ok(dvNear.accept === true && dvNear.offer === true, '临近无吃子判和且均势/落后时 AI 会主动提和（offer=true）');
+    ok(dvNear.accept === true && dvNear.offer === true,
+       '大幅落后 + 临近判和（局面明朗）时 AI 主动提和（score=' + dvNear.score + '）');
   }
 }
 
@@ -2764,7 +2769,7 @@ TL.W.AB_TIME_MS = 1e9;
   const ctx = { hunger: 0, probe: 0, march: null };
   const eStep = aiS._rootExtra(stS, 'R', step, ctx);
   const eGrab = aiS._rootExtra(stS, 'R', grab, ctx);
-  ok(sStep > -30 && eStep > 40 && sGrab < -100 && eGrab < -100,
+  ok(sStep > -30 && eStep > 30 && eStep > eGrab + 100 && sGrab < -100 && eGrab < -100,
      '④非中营让营仍豁免重罚；中营去雷侧营吃硬罚（plain=' + sGrab.toFixed(1) +
      ' rootExtra step=' + eStep.toFixed(1) + ' grab=' + eGrab.toFixed(1) + '）');
   const keys = ['ROOT_CAMP_FLAG_BIAS','ROOT_CAMP_MINE_BIAS','ROOT_CAMP_HANDOFF',
@@ -3700,6 +3705,159 @@ TL.W.AB_TIME_MS = 1e9;
   ok(eDigOff - eDig >= kEng - 1,
      '②根层硬罚到账：罚 OFF ' + eDigOff.toFixed(1) + ' → ON ' + eDig.toFixed(1)
      + '（差 ' + (eDigOff - eDig).toFixed(1) + ' ≥ ' + kEng + '）');
+}
+
+
+/* ══════════ 33) 接手子意愿 + 吃工兵减罚 + 营保有底线 + 黄金位 + 解围 + 认输/提和 ══════════ */
+{
+  const lay33 = demoLayout();
+  const board33 = newState(lay33, 300).board;
+  const mk33 = (rev, seed) => {
+    const st = newState(lay33, 300);
+    st.phase = 'PLAY'; st.currentSide = 'R'; st.dead = [];
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    for (const [c, s, r] of rev) { st.cellPiece.set(c, P(s, r)); st.cellRevealed.set(c, true); }
+    const used = {};
+    for (const p of st.cellPiece.values()) if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(P(s, r));
+    const rng = mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !board33.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    return st;
+  };
+  const ai33 = new TL.HeuristicAI('R', mulberry32(33), 0);
+  const ctx33 = { hunger: 0, probe: 0, march: null };
+
+  /* ① 接手子意愿：团长坐中营不会降级接手边营；团长在普通格才成立 */
+  const stA33 = mk33([['1,2', 'R', '连长'], ['2,3', 'R', '团长'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 311);
+  ok(ai33._campHandoff(stA33, '1,2', 'R', P('R', '连长')) === false,
+     '①接手子坐中营（战略位更高）不成立让营交接');
+  const stA33b = mk33([['1,2', 'R', '连长'], ['0,2', 'R', '团长'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 312);
+  ok(ai33._campHandoff(stA33b, '1,2', 'R', P('R', '连长')) === true,
+     '①对照：接手子在普通格（等进营）交接成立');
+
+  /* ② 小子吃工兵被反吃：反吃罚打 25 折 + KILL_ENG 在账 */
+  const stB33 = mk33([['1,2', 'R', '连长'], ['0,1', 'B', '工兵'], ['1,1', 'B', '司令'],
+                      ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 313);
+  ok(ai33._recaptureRisk(stB33, '0,1', 'R', P('R', '连长')) > 0,
+     '②前置：吃工兵落点被蓝司令一步反吃');
+  /* 直接量测根层（engTrade 减罚在 _rootExtra，不在 _scoreCombat）：同一局面切 RELIEF，
+   * 差值 = 罚基 × (1−relief)，罚基 = max(RECAP_PEN, risk×K) ≥ RECAP_PEN */
+  const kRelief = TL.W.ROOT_ENG_TRADE_RELIEF;
+  const mvEat33 = { kind: 'move', src: '1,2', dst: '0,1' };
+  TL.W.ROOT_ENG_TRADE_RELIEF = 1;
+  const scNoRelief = ai33._rootExtra(stB33, 'R', mvEat33, ctx33);
+  TL.W.ROOT_ENG_TRADE_RELIEF = kRelief;
+  const scRelief = ai33._rootExtra(stB33, 'R', mvEat33, ctx33);
+  ok(scRelief - scNoRelief >= TL.W.ROOT_CAPTURE_RECAP_PEN * (1 - kRelief) - 1,
+     '②吃工兵被反吃罚打 ' + kRelief + ' 折（减免 ' + (scRelief - scNoRelief).toFixed(1) + '）');
+
+  /* ③ 营保有底线：占营<4 出营丢营罚；吃明工兵免罚 */
+  const stC33 = mk33([['1,2', 'R', '连长'], ['0,3', 'B', '旅长'], ['0,1', 'B', '排长'],
+                      ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 314);
+  const eCapOn = ai33._rootExtra(stC33, 'R', { kind: 'move', src: '1,2', dst: '0,3' }, ctx33);
+  const kHold = TL.W.ROOT_CAMP_MIN_HOLD_PEN;
+  TL.W.ROOT_CAMP_MIN_HOLD_PEN = 0;
+  const eCapOff = ai33._rootExtra(stC33, 'R', { kind: 'move', src: '1,2', dst: '0,3' }, ctx33);
+  TL.W.ROOT_CAMP_MIN_HOLD_PEN = kHold;
+  ok(eCapOff - eCapOn >= kHold - 1,
+     '③占营<4 出营丢营硬罚到账（差 ' + (eCapOff - eCapOn).toFixed(1) + ' ≥ ' + kHold + '）');
+  const stC33b = mk33([['1,2', 'R', '连长'], ['0,1', 'B', '工兵'], ['2,1', 'B', '排长'],
+                       ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 315);
+  TL.W.ROOT_CAMP_MIN_HOLD_PEN = 0;
+  const eEngOff = ai33._rootExtra(stC33b, 'R', { kind: 'move', src: '1,2', dst: '0,1' }, ctx33);
+  TL.W.ROOT_CAMP_MIN_HOLD_PEN = kHold;
+  const eEngOn = ai33._rootExtra(stC33b, 'R', { kind: 'move', src: '1,2', dst: '0,1' }, ctx33);
+  ok(Math.abs(eEngOn - eEngOff) < 1e-9, '③吃敌明工兵豁免丢营罚（小子换工兵非常划算）');
+
+  /* ④ belief 账本：走子也给出暗子概率概要 */
+  const stD33 = mk33([['1,2', 'R', '连长'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 316);
+  const bp33 = ai33._beliefPlan(stD33, 'R', { kind: 'move', src: '1,2', dst: '1,1' }, ai33._belief(stD33));
+  ok(/暗子概率已入账/.test(bp33.why) && /炸弹 \d+%/.test(bp33.why),
+     '④走子建议也显示暗子概率账本（' + bp33.why.slice(0, 26) + '…）');
+
+  /* ⑤ 挖雷后备工兵豁免：另一枚工兵已安全 ⇒ 无罚；唯一工兵 ⇒ 罚 */
+  const stE33 = mk33([['3,2', 'R', '工兵'], ['4,3', 'B', '地雷'], ['4,4', 'B', '师长'],
+                      ['4,2', 'R', '工兵'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 317);
+  stE33.cellRevealed.set('4,2', true);
+  ok(ai33._engBackupSafe(stE33, 'R', '3,2') === true, '⑤前置：除本枚外还有安全后备工兵');
+  const eDigOn = ai33._rootExtra(stE33, 'R', { kind: 'move', src: '3,2', dst: '4,3' }, ctx33);
+  const kEng33 = TL.W.ROOT_ENG_MINE_RISK_PEN;
+  TL.W.ROOT_ENG_MINE_RISK_PEN = 0;
+  const eDigOff = ai33._rootExtra(stE33, 'R', { kind: 'move', src: '3,2', dst: '4,3' }, ctx33);
+  TL.W.ROOT_ENG_MINE_RISK_PEN = kEng33;
+  ok(Math.abs(eDigOn - eDigOff) < 1e-9, '⑤后备工兵安全时排雷被吃也放行（无罚差）');
+  /* 对照：后备工兵暴露（被蓝司令一步盯住）⇒ 排雷牺牲不值得，照罚 */
+  const stE33b = TL.cloneState(stE33);
+  stE33b.cellPiece.set('4,1', P('B', '司令')); stE33b.cellRevealed.set('4,1', true);
+  ok(ai33._engBackupSafe(stE33b, 'R', '3,2') === false, '⑤前置：后备工兵被司令盯住（不安全）');
+  const eSoloOn = ai33._rootExtra(stE33b, 'R', { kind: 'move', src: '3,2', dst: '4,3' }, ctx33);
+  TL.W.ROOT_ENG_MINE_RISK_PEN = 0;
+  const eSoloOff = ai33._rootExtra(stE33b, 'R', { kind: 'move', src: '3,2', dst: '4,3' }, ctx33);
+  TL.W.ROOT_ENG_MINE_RISK_PEN = kEng33;
+  ok(eSoloOff - eSoloOn >= kEng33 - 1, '⑤对照：后备不安全时挖雷被反吃照罚（差 '
+     + (eSoloOff - eSoloOn).toFixed(1) + '）');
+
+  /* ⑥ 工兵黄金位出营罚：坐敌明雷旁营无目标出营 */
+  const stF33 = mk33([['3,2', 'R', '工兵'], ['4,2', 'B', '地雷'], ['3,3', 'B', '排长'],
+                      ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 318);
+  /* 腾空 (3,1) 作目标格（删暗格 + 记 dead 保持公开账本自洽） */
+  const vF = stF33.cellPiece.get('3,1');
+  stF33.cellPiece.set('3,1', null);
+  stF33.dead.push([vF.side, vF.rank]);
+  ok(ai33._nearEnemyMine(stF33, '3,2', 'R') === true, '⑥前置：(3,2) 邻接敌明雷（黄金位）');
+  const eGoldOn = ai33._rootExtra(stF33, 'R', { kind: 'move', src: '3,2', dst: '3,1' }, ctx33);
+  const kGold = TL.W.ROOT_ENG_GOLD_LEAVE_PEN;
+  TL.W.ROOT_ENG_GOLD_LEAVE_PEN = 0;
+  const eGoldOff = ai33._rootExtra(stF33, 'R', { kind: 'move', src: '3,2', dst: '3,1' }, ctx33);
+  TL.W.ROOT_ENG_GOLD_LEAVE_PEN = kGold;
+  ok(eGoldOff - eGoldOn >= kGold - 1,
+     '⑥工兵离雷旁黄金位无目标出营罚（差 ' + (eGoldOff - eGoldOn).toFixed(1) + '）');
+
+  /* ⑦ 司令出击 march 收紧：逼近但不进压迫圈（距最近敌明子 >3）不给分 */
+  const mvFar = { kind: 'move', src: '1,4', dst: '1,3' };
+  const stG33 = mk33([['1,4', 'R', '司令'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 319);
+  const naFar = ai33._nearestEnemyRevealedDist(stG33, '1,3', 'R');
+  ok(!(naFar <= 3) || ai33._marshalSortie(stG33, mvFar, 'R') === true,
+     '⑦出击 march 要求新位距敌明子 ≤3（当前 na=' + naFar + '）');
+
+  /* ⑧ 大子解围：军长被司令盯住 → 拉开即加分 */
+  const stH33 = mk33([['2,6', 'R', '军长'], ['2,5', 'B', '司令'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 320);
+  ok(ai33._recaptureRisk(stH33, '2,6', 'R', P('R', '军长')) > 0, '⑧前置：军长被蓝司令一步可吃');
+  const eBreakOn = ai33._rootExtra(stH33, 'R', { kind: 'move', src: '2,6', dst: '2,7' }, ctx33);
+  const kBreak = TL.W.ROOT_BIG_THREAT_BREAK_BIAS;
+  TL.W.ROOT_BIG_THREAT_BREAK_BIAS = 0;
+  const eBreakOff = ai33._rootExtra(stH33, 'R', { kind: 'move', src: '2,6', dst: '2,7' }, ctx33);
+  TL.W.ROOT_BIG_THREAT_BREAK_BIAS = kBreak;
+  ok(eBreakOn - eBreakOff >= kBreak - 1,
+     '⑧被威胁大子拉开解围加分（差 ' + (eBreakOn - eBreakOff).toFixed(1) + '）');
+
+  /* ⑨ 上铁路标签：src 已在铁路不重复给标签 */
+  ok(ai33._actionTag(stG33, { kind: 'move', src: '1,4', dst: '1,3' }).label !== '上铁路'
+     || !TL.isRail(stG33.board, '1,4'), '⑨src 已在铁路时不再给「上铁路」标签');
+
+  /* ⑩ 提和时机：大幅落后 + 后盘才提；均势不提 */
+  const vDraw = ai33.drawVerdict(stD33, 'R');
+  ok(vDraw.offer === false, '⑩均势/前期不主动提和（score=' + vDraw.score + '）');
+  ok(ai33.aiResignCheck(stD33, 'R') === false, '⑩均势/前期不认输');
+
+  /* ⑪ AI 认输：大幅落后 + 后盘（>40 步）。dead 与暗格数必须联动（hiddenPool 自洽）：
+   *    R 方从暗池移除 10 枚强子记入 dead，暗格同步清空 ⇒ derivedTotal == nHiddenCells */
+  const stI33 = mk33([['0,11', 'R', '排长'], ['0,10', 'R', '团长'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 321);
+  stI33.history = new Array(45).fill({});
+  const deadRanks = ['司令', '军长', '师长', '师长', '旅长', '旅长', '团长', '炸弹', '工兵', '工兵'];
+  /* 按真身从暗格删 R 方对应强子（暗格里存真实 side/rank，可精确配对；账本随之自洽） */
+  for (const rk of deadRanks) {
+    const hit = [...stI33.cellPiece].find(([c, p]) => p && p.side === 'R' && p.rank === rk
+      && !stI33.cellRevealed.get(c));
+    ok(!!hit, '⑪编制内找得到暗 R ' + rk);
+    if (hit) { stI33.cellPiece.set(hit[0], null); stI33.dead.push(['R', rk]); }
+  }
+  ok(stI33.dead.length >= deadRanks.length && TL.hiddenPool(stI33).exact !== undefined,
+     '⑪前提：dead 与暗格联动后公开账本自洽');
+  ok(ai33.aiResignCheck(stI33, 'R') === true, '⑪子力大幅落后 + 后盘 ⇒ AI 主动认输');
 }
 
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');

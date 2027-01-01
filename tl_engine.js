@@ -1296,6 +1296,29 @@ const W = {
   ROOT_MARSHAL_SORTIE_ALLDEAD: 34,// 敌方炸弹全灭（明+暗=0）时的追加出击加分
   ROOT_CAPTURE_RECAP_PEN: 80, // 根层：吃子后会被敌明子一步反吃的风险罚
   ROOT_KILL_ENG_BIAS: 24,   // 根层：安全吃掉敌方工兵（唯一排雷资源）
+  /* 33 轮用户棋感：「团长不吃工兵的情况——小子换工兵非常划算，旅长以下都合算；
+   *   有时不吃人家工兵一移走你还是会被对方大子吃，不如赶快吃掉工兵或主动对炸弹」
+   *   ⇒ 吃明工兵即使被反吃也放行：反吃罚按攻子 ≤ROOT_ENG_TRADE_MAX_VAL 打折 */
+  ROOT_ENG_TRADE_MAX_VAL: 350,  // 攻子 ≤旅长：吃工兵被反吃也合算的子力上限
+  /* 33 轮用户棋感：「工兵是非常宝贵的资产而且这个工兵占据了对方地雷旁边的黄金位置」
+   *   ⇒ 工兵坐敌明雷旁营（封扫雷与绕行的黄金位）无目标出营额外罚 */
+  ROOT_ENG_GOLD_LEAVE_PEN: 110, // 根层：工兵离「敌明雷旁行营」出营（非挖雷/非进营目标）
+  ENG_GOLD_LEAVE_PEN: 55,       // 动作层同项半强度
+  /* 33 轮用户棋感：「军长面临被司令吃掉的风险，不该被动，应主动出击/对掉」
+   *   ⇒ 已明大子被敌明更大子一步可吃时，移动到不受同一威胁的位置给解围加分 */
+  ROOT_BIG_THREAT_BREAK_BIAS: 90,
+  /* 33 轮用户棋感：「一方认为完全没有取胜的希望，也可以主动认输」 */
+  /* eval 尺度标定：「R 剩排长+团长+12 弱暗子 vs B 全编制」实测 -163.7 ——
+   *   后盘（≥40 步）暗子已收敛，波动远小于中盘，-150 已是结构性绝望 */
+  RESIGN_EVAL_MARGIN: 150,      // 静态评估落后超过此值
+  RESIGN_MIN_MOVES: 40,         // 且已过后盘步数门槛，才判「无望」认输
+  ROOT_ENG_TRADE_RELIEF: 0.25,  // 反吃罚减免系数（连长吃工兵被司令反吃 = 白赚）
+  /* 33 轮用户棋感：「占营起码要4个以上才有胜率，开局别为了吃子丢营；
+   *   蓝方已占五个，空营还有3个，要保证营地要有4个要紧——吃了旅长蓝方炸弹会占营地」
+   *   ⇒ 己方已明占营 < 目标数时，从营出到非营格且旧营会被敌占 ⇒ 硬罚（吃子也不例外） */
+  CAMP_MIN_HOLD_TARGET: 4,      // 己方应保有的行营数底线
+  ROOT_CAMP_MIN_HOLD_PEN: 160,  // 根层：跌破底线丢营硬罚（不经 clamp）
+  CAMP_MIN_HOLD_PEN: 80,        // 动作层同项半强度
   ROOT_PROBE_TARGET: 12,    // 根层：翻邻近敌工兵/炸弹的暗格（找小子去碰）
   ROOT_REVEAL_DANGER_K: 0.06, // 根层：邻敌明大子翻子的额外规避（A/B 降低漏炸/漏吃）
   ROOT_REVEAL_DANGER_CAP: 28,
@@ -2314,6 +2337,15 @@ class HeuristicAI {
             Math.round(pBomb * 100) + '% ⇒ 暴露期望 ' + ev.toFixed(1) + ' 分';
         }
       }
+      /* 33 轮用户要求：建议分析要能看到暗子概率被用进计算——走子也给出敌方暗子账本
+       *   概要（炸弹/地雷/工兵占比，吃子碰雷/炸弹的期望按此计价，只读公开账本） */
+      if (!why && bo.n > 0) {
+        const pb = x => { const r = bo.list.find(y => y.rank === x); return r ? r.prob : 0; };
+        const pB = pb(BOMB) * pOpp, pM = pb(MINE) * pOpp, pE = pb('工兵') * pOpp;
+        why = '暗子概率已入账：敌方剩 ' + bo.n + ' 张，炸弹 ' + Math.round(pB * 100)
+          + '% · 地雷 ' + Math.round(pM * 100) + '% · 工兵 ' + Math.round(pE * 100)
+          + '%，吃子/翻子的碰雷碰弹期望按此计价';
+      }
     }
     return { ev, why };
   }
@@ -2393,6 +2425,16 @@ class HeuristicAI {
       const leavingCenter = !!(atk && this._isCenterCamp(a.src) && !this._isCenterCamp(a.dst));
       const centerOK = leavingCenter && this._centerExitAllowed(st, a, atk, dfn, side);
       if (leavingCenter && !centerOK) s -= W.ROOT_CENTER_CAMP_HOLD_PEN * campFactor(st);
+      /* 33 轮：营保有底线 —— 己方已明占营 < 目标数时，从营出到非营格且旧营会被敌占
+       *   ⇒ 硬罚（吃子也不例外；吃敌明工兵例外：换工兵非常划算，营可以从别处抢回） */
+      if (W.ROOT_CAMP_MIN_HOLD_PEN && atk && isCamp(st.board, a.src) && !isCamp(st.board, a.dst)
+          && !this._campHandoff(st, a.src, side, atk)) {   // 大子接手 = 营没丢，不罚
+        const hold = this._campHoldCount(st, side);
+        if (hold > 0 && hold < W.CAMP_MIN_HOLD_TARGET) {
+          const dfnEng = dfn && dfn.side !== side && st.cellRevealed.get(a.dst) && isEngineer(dfn);
+          if (!dfnEng && this._campWillBeStolen(st, a.src, side)) s -= W.ROOT_CAMP_MIN_HOLD_PEN;
+        }
+      }
       if (!dfn && atk && isCamp(st.board, a.dst) && !isCamp(st.board, a.src)
           && (!leavingCenter || centerOK)) {
         s += W.ROOT_CAMP_ENTER_BIAS * campFactor(st);   // 开局抢营优先级高，残局随 campFactor 衰减
@@ -2445,8 +2487,13 @@ class HeuristicAI {
         const survives = combat(atk, dfn) === 'A';
         const risk = (!bombTrade && survives) ? this._recaptureRisk(st, a.dst, side, atk) : 0;
         if (risk > 0) {
+          // 33 轮：小子吃明工兵即使被反吃也净赚（工兵 110+排雷价值 ≫ 反吃损失，
+          //   且工兵移走后这子照样可能被大子吃）⇒ 反吃罚打折并照给杀工兵分
+          const engTrade = isEngineer(dfn) && matval(atk) <= W.ROOT_ENG_TRADE_MAX_VAL;
+          if (engTrade) s += W.ROOT_KILL_ENG_BIAS;
           // 按实际损失子力计价：军长吃团长后会被敌炸弹/司令反吃 ⇒ 罚 700×0.65=455
-          s -= Math.max(W.ROOT_CAPTURE_RECAP_PEN, risk * W.ROOT_CAPTURE_RECAP_K);
+          s -= Math.max(W.ROOT_CAPTURE_RECAP_PEN, risk * W.ROOT_CAPTURE_RECAP_K)
+               * (engTrade ? W.ROOT_ENG_TRADE_RELIEF : 1);
         } else {
           if (isEngineer(dfn)) s += W.ROOT_KILL_ENG_BIAS;
           /* 27 轮用户原则：安全的净赚吃子优先于抢营占位——吃后无敌明子一步反吃
@@ -2492,7 +2539,9 @@ class HeuristicAI {
           && (side === 'R' ? st.blueMinesCleared : st.redMinesCleared) + 1 < 3
           && !isCamp(st.board, a.dst)
           && this._recaptureRisk(st, a.dst, side, atk) > 0) {
-        s -= W.ROOT_ENG_MINE_RISK_PEN;
+        /* 33 轮用户棋感：还有另一枚工兵已安全（进营/无威胁）时，这枚排雷被吃也值得；
+         *   旗门将开（最后一雷）不罚——排雷后师长直接扛旗 */
+        if (!this._engBackupSafe(st, side, a.src)) s -= W.ROOT_ENG_MINE_RISK_PEN;
       }
       // 12-31：把棋放到敌明司令/军长/炸弹一步可杀的位置 = 白送（进营免疫）
       if (W.ROOT_BIG_ADJ_PEN_K && atk && !dfn && !isCamp(st.board, a.dst)) {
@@ -2526,6 +2575,13 @@ class HeuristicAI {
           else if (matval(atk) >= 500) s -= W.ROOT_BIG_IDLE_LEAVE_PEN;
           else s -= (isEngineer(atk) ? W.ROOT_ENG_IDLE_LEAVE_PEN : W.ROOT_CAMP_IDLE_LEAVE_PEN);
         }
+        /* 33 轮：工兵坐敌明雷旁营 = 黄金位（封锁扫雷与绕行路线），无目标别挪——
+         *   挖雷（dfn）/进营/移往另一黄金位免罚 */
+        if (isEngineer(atk) && W.ROOT_ENG_GOLD_LEAVE_PEN && !dfn
+            && !isCamp(st.board, a.dst) && this._nearEnemyMine(st, a.src, side)
+            && !this._nearEnemyMine(st, a.dst, side)) {
+          s -= W.ROOT_ENG_GOLD_LEAVE_PEN;
+        }
       }
       /* 21 轮：敌暗炸弹已全部翻出 ⇒ 司令/军长主动压迫，全灭时再加倍 */
       if (W.ROOT_MARSHAL_SORTIE && atk && st.cellRevealed.get(a.src) && matval(atk) >= 700
@@ -2537,6 +2593,13 @@ class HeuristicAI {
       if (W.ROOT_BIG_ESCAPE_BIAS && atk && !dfn && matval(atk) >= 500
           && isCamp(st.board, a.dst) && !isCamp(st.board, a.src)) {
         if (this._recaptureRisk(st, a.src, side, atk) > 0) s += W.ROOT_BIG_ESCAPE_BIAS;
+      }
+      /* 33 轮：已明大子被敌明更大子/炸弹一步可吃 → 主动解围（拉开/换位/先手对掉），
+       *   落点不再被同一威胁覆盖即加分（被动等死 = 用户怒点「不应该这么被动」） */
+      if (W.ROOT_BIG_THREAT_BREAK_BIAS && atk && matval(atk) >= 700 && st.cellRevealed.get(a.src)
+          && this._recaptureRisk(st, a.src, side, atk) > 0
+          && this._recaptureRisk(st, a.dst, side, atk) === 0) {
+        s += W.ROOT_BIG_THREAT_BREAK_BIAS;
       }
       // 16 轮：工兵向最近已明敌雷靠近 → 根层直接加分（不依赖深度搜到 4~6 步的排雷路径）
       if (march && atk && isEngineer(atk) && !dfn) {
@@ -3246,10 +3309,27 @@ class HeuristicAI {
     else if (score <= -20) reason = '我评估落后 ' + (-score) + ' 分，和棋可以接受';
     else reason = '局面大致均势（评估 ' + score + ' 分）';
     if (near) reason += '，且已连续 ' + st.noCaptureStreak + ' 步无吃子';
-    const offer = accept && (near || (st.history || []).length >= 60);   // 均势或落后 + 后盘/临近判和 → 主动提和
+    /* 33 轮用户规则：提和应在「自己大幅落后」且偏后期（局面明朗）才提出——
+     *   均势时继续下更有赢头，领先方提和没有道理 */
+    const offer = accept && score <= -60 && (near || (st.history || []).length >= 50);
+    if (offer) reason = '我评估大幅落后 ' + (-score) + ' 分，取胜无望，提议和棋';
     return { accept, offer, score, reason };
   }
   shouldOfferDraw(st, side) { return this.drawVerdict(st, side).offer; }
+  /* 33 轮用户规则：「一方认为完全没有取胜的希望，也可以主动认输」——
+   *   静态评估大幅落后（公开信息）且已过后盘门槛才认，避免中盘波动误判 */
+  aiResignCheck(st, side) {
+    side = side || this.side;
+    if (!st || st.winner || st.draw) return false;
+    if ((st.history || []).length < W.RESIGN_MIN_MOVES) return false;
+    const prev = this.side;
+    this.side = side;
+    this._poolNow = null; this._poolNowSt = null;
+    let score = 0;
+    try { score = this._evaluate(st, false); } catch (e) { score = 0; }
+    this.side = prev;
+    return score <= -W.RESIGN_EVAL_MARGIN;
+  }
 
   /* 和棋叶子：领先方吃亏、落后方可接受 → 领先方会主动绕开和棋线 */
   _drawValue(st) {
@@ -3511,7 +3591,7 @@ class HeuristicAI {
      *   按可解释的几何事实说清这步在干嘛（工兵调度 / 上铁路 / 靠近或拉开敌明子）。 */
     if (isEngineer(atk)) return { label: '工兵调度', detail: '调工兵绕行，寻找排雷或封堵路线' };
     if (isBomb(atk)) return { label: '炸弹机动', detail: '移动炸弹寻找更大目标（炸弹可换掉任何明子）' };
-    if (isRail(st.board, a.dst)) return { label: '上铁路', detail: '占据铁路线，下回合可沿直线快速机动' };
+    if (isRail(st.board, a.dst) && !isRail(st.board, a.src)) return { label: '上铁路', detail: '占据铁路线，下回合可沿直线快速机动' };
     const nb = this._nearestEnemyRevealedDist(st, a.src, side);
     const na = this._nearestEnemyRevealedDist(st, a.dst, side);
     if (nb < 99) {
@@ -3711,7 +3791,10 @@ class HeuristicAI {
     const tgt = st.cellPiece.get(a.dst);
     if (tgt && (isMine(tgt) || isFlag(tgt))) return false;
     if (tgt && tgt.side !== side && st.cellRevealed.get(a.dst)) return true;
-    return this._nearestEnemyRevealedDist(st, a.dst, side) < this._nearestEnemyRevealedDist(st, a.src, side);
+    /* 33 轮用户纠错（「司令是该出击，但移动这一步没意义」）：逼近要形成实际压迫——
+     *   新位置必须已进入对最近敌明子的短程压迫圈，否则只是从营里挪半步的白走 */
+    const na = this._nearestEnemyRevealedDist(st, a.dst, side);
+    return na < this._nearestEnemyRevealedDist(st, a.src, side) && na <= 3;
   }
 
   /* 目标营的「战略价值」：紧邻已翻明敌旗 / 敌雷（纯公开信息，换边对称）。
@@ -3740,6 +3823,34 @@ class HeuristicAI {
     }
     return false;
   }
+  /* 33 轮：营保有底线 —— 只数「已明己方子」占据的行营（暗子身份非公开，绝不读真身） */
+  _campHoldCount(st, side) {
+    let n = 0;
+    for (const c of st.board.campCells) {
+      const q = st.cellPiece.get(c);
+      if (q && q.side === side && st.cellRevealed.get(c)) n++;
+    }
+    return n;
+  }
+  /* 旧营空出后敌子可占：明敌子必占；暗格敌我未知 ⇒ 保守按可占算（绝不读暗子真身） */
+  _campWillBeStolen(st, srcKey, side) {
+    for (const nb of st.board.roads.get(srcKey) || []) {
+      const q = st.cellPiece.get(nb);
+      if (!q) continue;
+      if (!st.cellRevealed.get(nb)) return true;
+      if (q.side !== side && isMovable(q)) return true;
+    }
+    return false;
+  }
+  /* 敌方已明地雷是否在 cellKey 邻接（工兵黄金位判定，只读公开信息） */
+  _nearEnemyMine(st, cellKey, side) {
+    const opp = side === 'R' ? 'B' : 'R';
+    for (const nb of st.board.roads.get(cellKey) || []) {
+      const q = st.cellPiece.get(nb);
+      if (q && q.side === opp && isMine(q) && st.cellRevealed.get(nb)) return true;
+    }
+    return false;
+  }
 
   /* 营→营「让营交接」：旧营旁有更大的己方已翻明可动子可接手，且对手下一手抢不到旧营。
    *   24 轮补漏：我方走完这手就轮到对手；若对手已有明子一步能进旧营，
@@ -3750,7 +3861,14 @@ class HeuristicAI {
     for (const nb of st.board.roads.get(srcKey) || []) {
       const q = st.cellPiece.get(nb);
       if (q && q.side === view && isMovable(q) && st.cellRevealed.get(nb)
-          && matval(q) > matval(atk)) return true;
+          && matval(q) > matval(atk)) {
+        /* 33 轮用户纠错（「连长出营让给谁？团长在中营啊」）：接手子已占行营时，
+         *   只有旧营比它现位更值才成立——团长坐中营不会降级挪来接手边营；
+         *   平级营换营同样无意义。接手子在普通格（本来就等进营）恒成立。 */
+        if (isCamp(st.board, nb)
+            && this._campStrategic(st, srcKey, view).val <= this._campStrategic(st, nb, view).val) continue;
+        return true;
+      }
     }
     return false;
   }
@@ -3892,6 +4010,16 @@ class HeuristicAI {
 
   /* 我方还有「排雷能力」吗？（明面工兵存活，或暗格里还有期望 ≥0.5 个工兵）
    *   用于给炸弹炸雷分级 —— 详见 _scoreCombat 里 MINE_BY_BOMB_LIVE 的注释。 */
+  /* 33 轮：除 excludeKey 这枚外，我方还有没有「安全」的后备工兵——
+   *   用户棋感「排雷后虽然会被吃掉，但因为还有一个工兵已安全进营，是值得的」：
+   *   后备必须已明且（在营里 或 无敌明子反吃威胁）；暗工兵不知位置，不算安全后备 */
+  _engBackupSafe(st, side, excludeKey) {
+    for (const [c, q] of st.cellPiece) {
+      if (q && q.side === side && isEngineer(q) && st.cellRevealed.get(c) && c !== excludeKey
+          && (isCamp(st.board, c) || this._recaptureRisk(st, c, side, q) === 0)) return true;
+    }
+    return false;
+  }
   _hasClearance(st, side) {
     for (const [c, q] of st.cellPiece) {
       if (q && q.side === side && isEngineer(q) && st.cellRevealed.get(c)) return true;
@@ -4324,6 +4452,15 @@ class HeuristicAI {
       const leavingCenter = !!(this._isCenterCamp(a.src) && !this._isCenterCamp(a.dst));
       const centerOK = leavingCenter && this._centerExitAllowed(st, a, atk, dfn, me);
       if (leavingCenter && !centerOK) score -= W.CENTER_CAMP_LEAVE_PEN * cf;
+      /* 33 轮：营保有底线（动作层半强度） */
+      if (W.CAMP_MIN_HOLD_PEN && isCamp(st.board, a.src) && !isCamp(st.board, a.dst)
+          && !this._campHandoff(st, a.src, me, atk)) {
+        const hold = this._campHoldCount(st, me);
+        if (hold > 0 && hold < W.CAMP_MIN_HOLD_TARGET) {
+          const dfnEng = dfn && dfn.side !== me && st.cellRevealed.get(a.dst) && isEngineer(dfn);
+          if (!dfnEng && this._campWillBeStolen(st, a.src, me)) score -= W.CAMP_MIN_HOLD_PEN;
+        }
+      }
       // 开局抢地：从营外一步进空营（营内明子不可吃）。
       // 只认"营外→营内"，营间互跳不加分，防止空营来回穿梭刷分导致僵局
       if (!srcCamp && dstCamp && !st.cellPiece.get(a.dst)) {

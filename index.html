@@ -540,6 +540,7 @@ color:var(--dim);margin-bottom:16px}
       </div>
       <div class="topactions">
         <button class="btn" id="btnDraw" title="向 AI 提议和棋">提和</button>
+        <button class="btn" id="btnResign" title="承认败局（二次点击确认）">认输</button>
         <button class="btn" id="btnHelp" title="使用说明">说明</button>
         <button class="btn" id="btnHist" title="历史棋局">历史</button>
         <button class="btn" id="btnReplay" title="复盘对局">复盘</button>
@@ -592,6 +593,8 @@ color:var(--dim);margin-bottom:16px}
         <div class="ovtitle" style="color:#e8b64c;text-shadow:0 0 16px rgba(232,182,76,.55)">历史棋局</div>
         <div class="ovsub" id="histStats"></div>
         <div class="histlist" id="histList"></div>
+        <div class="ovsub" id="histStepsTitle" style="display:none">本局步骤（点击跳步）</div>
+        <div class="replaylist" id="histSteps" style="display:none"></div>
         <div class="ovbtns">
           <button class="btn" id="btnHistClear">清空</button>
           <button class="btn accent" id="btnHistClose">关闭</button>
@@ -609,7 +612,6 @@ color:var(--dim);margin-bottom:16px}
     </div>
     <div class="replaybar" id="replayBar">
       <div class="replayinfo" id="replayInfo">复盘 第 0 / 0 步</div>
-      <div class="replaylist" id="replayList"></div>
       <div class="replayctrls">
         <button class="btn" id="btnRFirst" title="回到开局">起手</button>
         <button class="btn" id="btnRPrev" title="上一步">◀</button>
@@ -1598,10 +1600,15 @@ function showReplay(idx) {
   $('replayInfo').textContent = '复盘 第 ' + idx + ' / ' + (snaps.length - 1) + ' 步 · ' + tail + adv;
   renderReplayList();
 }
-/* 30 轮：复盘逐步列表（可滚动 + 点击跳步 + 当前行高亮自动滚入视野） */
+/* 33 轮：复盘逐步列表迁入「历史」浮层（复盘主界面一次只看一步，◀▶ 逐步回退前进；
+ *   点「历史」随时重开浮层查看/点击跳步全列表） */
 function renderReplayList() {
-  const el = $('replayList');
-  if (!el || !G.replay || !G.replay.active) return;
+  const el = $('histSteps');
+  if (!el) return;
+  const on = !!(G.replay && G.replay.active);
+  el.style.display = on ? '' : 'none';
+  $('histStepsTitle').style.display = on ? '' : 'none';
+  if (!on) return;
   const snaps = G.replay.snaps;
   const cur = G.replay.idx;
   const parts = [];
@@ -1649,6 +1656,8 @@ function exitReplay() {
   }
   const bn27 = $('btnNew'); bn27.disabled = false; bn27.classList.remove('dimmed');
   $('replayBar').classList.remove('show');
+  $('histOverlay').classList.remove('show');   // 33 轮：步骤列表随复盘结束关闭
+  renderReplayList();
   G.adviceFor = -1; G.advice = null; G.adviceToken++;   // 退出复盘 → 重新计算/显示出子建议
   render();
   if (!G.noAI && !G.st.winner && !G.st.draw) maybeAI();
@@ -1686,7 +1695,7 @@ function openHist() {
     const btn = document.createElement('button');
     btn.className = 'btn accent';
     btn.textContent = '复盘';
-    btn.addEventListener('click', () => { $('histOverlay').classList.remove('show'); loadHistGame(i); });
+    btn.addEventListener('click', () => { loadHistGame(i); });   // 33 轮：浮层保持打开，直接在下方显示该局步骤列表
     row.appendChild(Object.assign(document.createElement('span'),
       { className: 'hres ' + (r.res || 'd'), textContent: resTxt }));
     row.appendChild(meta);
@@ -1738,6 +1747,7 @@ function endReasonText(st) {
   if (st.winReason === 'flag') return '清雷后扛旗成功';
   if (st.winReason === 'strength') return '双方均已无工兵/炸弹 · 按子力总和判胜';
   if (st.winReason === 'nomove') return '对方无子可动';
+  if (st.winReason === 'resign') return '一方认为完全无取胜希望 · 主动认输';
   if (st.winReason === 'annihilated') return '一方可动子已被吃光 · 全军覆没';
   return '';
 }
@@ -1879,6 +1889,16 @@ function maybeAI() {
     if (!G.watch && st2.currentSide === G.human) { G.busy = false; render(); return; }  // 观战中途退出
     // 观战时红方也要有对位的 AI（否则评估视角会与当前方不一致）
     const who = (G.watch && st2.currentSide === 'R') ? G.aiRed : G.ai;
+    // 33 轮：AI 认输——完全无取胜希望（评估大幅落后 + 后盘）主动认输
+    try {
+      if (st2.phase === 'PLAY' && who.aiResignCheck(st2, who.side)) {
+        st2.winner = who.side === 'R' ? 'B' : 'R';
+        st2.winReason = 'resign';
+        G.busy = false;
+        G.drawNote = SIDE_CN[who.side] + '方认为完全无取胜希望，主动认输';
+        render(); finish(); return;
+      }
+    } catch (e) {}
     // AI 主动提和：局面接近均势且进入后盘 / 临近无吃子判和（玩家拒绝后 12 步内不再提）
     try {
       if (st2.phase === 'PLAY' && (st2.history.length - G.drawDeclinedAt >= 12)
@@ -2080,6 +2100,22 @@ $('btnRExit').addEventListener('click', exitReplay);
 /* 30 轮：历史棋局 + 复盘逐步列表（事件委托点击跳步） */
 $('btnHist').addEventListener('click', openHist);
 $('btnHistClose').addEventListener('click', () => { $('histOverlay').classList.remove('show'); });
+/* 33 轮：玩家主动认输（二次点击确认，防误触；观战/终局/复盘不可用） */
+$('btnResign').addEventListener('click', () => {
+  if (G.replay.active || G.watch) return;
+  const st = G.st;
+  if (!st || st.winner || st.draw || st.currentSide !== G.human) { toast('现在不能认输'); return; }
+  if ($('btnResign').dataset.arm === '1') {
+    delete $('btnResign').dataset.arm;
+    st.winner = G.human === 'R' ? 'B' : 'R';
+    st.winReason = 'resign';
+    finish();
+  } else {
+    $('btnResign').dataset.arm = '1';
+    toast('再点一次「认输」确认投降');
+    setTimeout(() => { delete $('btnResign').dataset.arm; }, 4000);
+  }
+});
 /* 32 轮：点 AI/玩家头像 → 双方战绩浮层（胜率/积分/总局数） */
 document.querySelector('.avatar.enemy').addEventListener('click', showStatsOverlay);
 document.querySelector('.avatar.me').addEventListener('click', showStatsOverlay);
@@ -2088,7 +2124,7 @@ $('btnHistClear').addEventListener('click', () => {
   if (!persistDisabled()) { try { localStorage.removeItem(HIST_KEY); } catch (e) {} }
   openHist();   // 清空后重渲染列表
 });
-$('replayList').addEventListener('click', e => {
+$('histSteps').addEventListener('click', e => {
   const row = e.target && e.target.closest ? e.target.closest('.rli') : null;
   if (!row) return;
   const i = row.getAttribute('data-i') | 0;
@@ -2767,13 +2803,17 @@ function runUiSelfTest() {
       descSame && last2.st.cellPiece.size === last1.st.cellPiece.size
       && last2.st.winner === last1.st.winner && last2.st.currentSide === last1.st.currentSide
       && last2.st.phase === last1.st.phase);
-    /* ③ 复盘列表渲染（滚动 + 跳步 + 当前行高亮 + 当时建议） */
+    /* ③ 复盘：主界面单步 + 步骤列表在历史浮层（33 轮改版） */
     enterReplay();
-    T('复盘逐步列表：行数==快照数、首行开局、当前行高亮、容器可滚动',
-      $('replayList').children.length === G.replay.snaps.length
-      && /开局/.test($('replayList').children[0].textContent)
-      && $('replayList').querySelector('.rli.cur')
-      && getComputedStyle($('replayList')).overflowY === 'auto');
+    T('复盘条只显示单步（无逐步列表），◀▶ 逐步回退前进',
+      !$('replayList') && getComputedStyle($('replayBar')).display !== 'none'
+      && /复盘 第 \d+ \/ \d+ 步/.test($('replayInfo').textContent));
+    T('复盘步骤列表迁入历史浮层：行数==快照数、首行开局、当前行高亮、可滚动',
+      $('histSteps').style.display !== 'none'
+      && $('histSteps').children.length === G.replay.snaps.length
+      && /开局/.test($('histSteps').children[0].textContent)
+      && $('histSteps').querySelector('.rli.cur')
+      && getComputedStyle($('histSteps')).overflowY === 'auto');
     T('复盘当前步显示「当时建议」',
       G.replay.idx > 0 && $('replayInfo').textContent.indexOf('当时建议') >= 0);
     exitReplay();
