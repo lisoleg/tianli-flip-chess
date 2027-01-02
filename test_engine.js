@@ -4097,5 +4097,67 @@ TL.W.AB_TIME_MS = 1e9;
   }
 }
 
+
+/* ══════════ 37) eval 量纲校准：位置罚不得盖过歼敌（「营是保险箱，歼敌才是赢棋之本」）══════════ */
+{
+  console.log('\n—— 第三十七轮：eval 量纲校准 ——');
+  /* ① 常量声明值：干净副本验（骨架把 AB_TIME_MS 拉满 1e9） */
+  delete require.cache[require.resolve('./tl_engine.js')];
+  const TL37 = require('./tl_engine.js');
+  ok(TL37.W.EVAL_CAMP === 5 && TL37.W.EVAL_CAMP_CENTER === 8
+     && TL37.W.CAMP_HALF_BALANCE === 5 && TL37.W.EVAL_RAIL_EXPOSE === 3,
+     '①位置罚 5/8/5/3（37 轮压缩，16 轮口径 14/20/16/7 的量纲修正）');
+  ok(TL37.W.CAMP_RISK_UNIT === 12 && TL37.W.CAMP_RISK_UNIT_CENTER === 16,
+     '①送营罚营值基准 12/16（与 EVAL_CAMP 解耦）');
+  const TL = require('./tl_engine.js');
+  TL.W.AB_TIME_MS = 1e9;
+
+  const lay37 = demoLayout();
+  const board37 = newState(lay37, 300).board;
+  const mk37 = (rev, seed) => {
+    const st = newState(lay37, 300);
+    st.phase = 'PLAY'; st.currentSide = 'B'; st.dead = [];
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    for (const [c, s, r] of rev) { st.cellPiece.set(c, P(s, r)); st.cellRevealed.set(c, true); }
+    const used = {};
+    for (const p of st.cellPiece.values()) if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(P(s, r));
+    const rng = mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !board37.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    return st;
+  };
+  const ai37 = new TL.HeuristicAI('B', mulberry32(1), 0);
+  /* ② 量纲结构钉死（36 轮诊断的三个荒谬点，防回归）：
+   *    a) 排长占营增益 14 → 5，必须 < 师长子力 12.6（进营不能胜过歼敌）
+   *    d) 军长出营一格损失 23.8 → 9.0，必须 < 军长子力 17.7（防「军长永不出营」） */
+  const stA37 = mk37([['1,1', 'B', '排长'], ['0,0', 'R', '军旗'], ['4,11', 'B', '军旗']], 371);
+  const stA37b = mk37([['1,1', 'B', '排长'], ['1,2', 'B', '排长'], ['0,0', 'R', '军旗'], ['4,11', 'B', '军旗']], 371);
+  const gainCamp = ai37._evaluate(stA37b) - ai37._evaluate(stA37);
+  ok(gainCamp > 0 && gainCamp < 12.6,
+     '②排长占营增益 ' + gainCamp.toFixed(1) + ' ∈ (0, 12.6)（进营≠歼敌）');
+  const stD37 = mk37([['1,7', 'B', '军长'], ['0,0', 'R', '军旗'], ['4,11', 'B', '军旗']], 373);
+  const stD37b = mk37([['1,6', 'B', '军长'], ['0,0', 'R', '军旗'], ['4,11', 'B', '军旗']], 373);
+  const lossLeave = ai37._evaluate(stD37) - ai37._evaluate(stD37b);
+  ok(lossLeave < 17.7, '②军长出营一格损失 ' + lossLeave.toFixed(1) + ' < 军长子力 17.7（大子敢出营）');
+  /* ③ 送营罚解耦：营值基准不随 EVAL_CAMP 缩水 */
+  const stR37 = mk37([['1,3', 'B', '团长'], ['0,0', 'R', '军旗'], ['4,11', 'B', '军旗']], 375);
+  const cr1 = ai37._campAdjacencyRisk(stR37, '1,2', 'R').empty;
+  const oldCamp = TL.W.EVAL_CAMP; TL.W.EVAL_CAMP = 50;
+  const cr2 = ai37._campAdjacencyRisk(stR37, '1,2', 'R').empty;
+  TL.W.EVAL_CAMP = oldCamp;
+  ok(Math.abs(cr1 - cr2) < 0.01, '③送营罚营值不随 EVAL_CAMP 变（' + cr1.toFixed(1) + ' == ' + cr2.toFixed(1) + '）');
+  /* ④ 36 轮局面回归：军长斜吃师长仍被选中（eval 压缩不翻转落袋决策） */
+  const stJ37 = mk37([['3,2', 'R', '旅长'], ['0,6', 'R', '师长'], ['2,9', 'R', '地雷'], ['2,10', 'R', '军旗'],
+                      ['4,2', 'B', '军旗'], ['2,3', 'B', '团长'], ['1,4', 'B', '工兵'], ['0,5', 'B', '旅长'],
+                      ['1,7', 'B', '军长']], 361);
+  const aiJ37 = new TL.HeuristicAI('B', mulberry32(362), 0);
+  const best37 = aiJ37.choose(stJ37);
+  ok(best37.kind === 'move' && best37.src === '1,7' && best37.dst === '0,6',
+     '④军长斜吃师长仍排第一（eval 压缩与落袋计价不冲突）');
+}
+
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');
 process.exit(fail ? 1 : 0);
