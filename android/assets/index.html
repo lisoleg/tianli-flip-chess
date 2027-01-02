@@ -594,6 +594,7 @@ color:var(--dim);margin-bottom:16px}
         <div class="ovsub" id="histStats"></div>
         <div class="histlist" id="histList"></div>
         <div class="ovsub" id="histStepsTitle" style="display:none">本局步骤（点击跳步）</div>
+        <div class="ovsub" id="histPrinciples" style="display:none"></div>
         <div class="replaylist" id="histSteps" style="display:none"></div>
         <div class="ovbtns">
           <button class="btn" id="btnHistClear">清空</button>
@@ -1965,7 +1966,20 @@ const W = {
    *   触发条件本身就是安全定义（吃后存活 + 无敌明子一步反吃 + 净收益为正），
    *   加大封顶只是让这类「落袋收益」在排序里压得更实。
    *   _ab13 --feat 280:160（4 局）净 0 无劣化 → 采纳。 */
-  ROOT_SAFE_CAPTURE_BIAS: 280,    // 27 轮：安全净赚吃子（吃后无敌明子一步反吃）加分上限，压过抢营 bias
+  /* 36 轮（用户棋理「千方百计消灭对方棋子，但又要安全」）：落袋计价取代旧
+   *   ROOT_SAFE_CAPTURE_BIAS=280 的「阶差小头」封顶。旧口径 gain=EAT_WIN+阶差×K，
+   *   「白得一个师长」的大头没入账——军长在营斜吃红师长（截图第 17 步）竟输给
+   *   「拿信息」翻子（根层 base 94.7 vs 113.8）。探针另证：吃师长后 eval 反降 36
+   *   （_hval 量纲师长只有 12.6，营位/半区均衡/暴露罚倒挂）⇒ 落袋必须在根层用
+   *   动作分量纲补足。落袋 = matval(dfn)×K，封顶 CAP 防扛旗级重复计价；
+   *   仍受三重安全闸：survives（攻方存活）+ risk=0（无敌明子一步反吃）+ 非炸弹非工兵。
+   *   A/B：--feat ROOT_EAT_LOOT_K=0.7:0 定夺。 */
+  ROOT_EAT_LOOT_K: 0.7,           // 安全吃已明敌子的落袋系数（×matval(dfn)）
+  ROOT_EAT_LOOT_CAP: 650,         // 落袋封顶（司令 630 满额，防与搜索值重复计价）
+  /* 35 轮棋理分级（用户「开局多抢营的同时消灭能消灭的棋子」）：开局阶段（暗 ≥36）
+   *   安全吃子封顶与抢营加分 ×此系数；中残局=1（交给 campFactor 衰减）。
+   *   棋力是否净赚由 _ab13 --feat ROOT_OPENING_BOOST=1.2:1 定夺。 */
+  ROOT_OPENING_BOOST: 1.2,
   ROOT_UPGRADE_MARCH_MAX_VAL: 900,// 27 轮：司令(900)不参与「营位升级第一步」行军加分
   /* ── 28 轮用户棋感三连 ─────────────────────────────────────────────
    *   ①「蓝方更重要的抢中营，也就是旅长进入中营」—— 中营控制力最强，
@@ -3117,6 +3131,11 @@ class HeuristicAI {
     /* 10-16 第二轮：**截断的**即时分，只用来打破并列、绝不压制搜索（±INSTANT_CLAMP×INSTANT_K）。 */
     const inst = this._scoreRaw(st, a, side);
     s += Math.max(-W.INSTANT_CLAMP, Math.min(W.INSTANT_CLAMP, inst)) * W.INSTANT_K;
+    /* 35 轮棋理分级：开局阶段（暗 ≥36）安全吃子与抢营都加码——「开局多抢营的同时
+     *   消灭尽可能能消灭的对方棋子」（用户棋理）；中残局回落原值，交给 campFactor 衰减。
+     *   _gamePhase 是 O(暗格数) 的轻扫描，每候选一次可忽略。 */
+    const phBoost = (W.ROOT_OPENING_BOOST > 1 && this._gamePhase(st) === '开局')
+      ? W.ROOT_OPENING_BOOST : 1;
     /* ⑦压舱石：只对「净收益为正的主动吃子/炸大子」加（inst>0 门槛，见 W 注释） */
     if (W.ROOT_TACTIC_BIAS && a.kind === 'move' && inst > 0) {
       const tg = st.cellPiece.get(a.dst);
@@ -3185,7 +3204,7 @@ class HeuristicAI {
             if (urg2 === 0) up = hand ? W.ROOT_CAMP_HANDOFF : 0;
             else if (urg2 === 1) up += W.ROOT_CENTER_CAMP_URGENT_BIAS;
           }
-          s += up * cf;
+          s += up * cf * phBoost;   // 35 轮：开局阶段抢营按 phBoost 加码
           // 弃中营（2,3/2,8）去非中营要按静态值扣回：中营控制力最强，别拿它换普通边营
           if (this._isCenterCamp(a.src) && !this._isCenterCamp(a.dst)) {
             s -= W.EVAL_CAMP_CENTER * W.ROOT_CAMP_MID_ABANDON * cf;
@@ -3209,10 +3228,14 @@ class HeuristicAI {
         } else {
           if (isEngineer(dfn)) s += W.ROOT_KILL_ENG_BIAS;
           /* 27 轮用户原则：安全的净赚吃子优先于抢营占位——吃后无敌明子一步反吃
-           *   即为落袋收益，加分压过抢营 bias（封顶防重复计价）；工兵击杀已另计。 */
-          if (!bombTrade && survives && !isEngineer(dfn) && W.ROOT_SAFE_CAPTURE_BIAS) {
+           *   即为落袋收益。36 轮：计价改为「落袋价值」（对方损失整个子力），
+           *   与 _scoreCombat 阶差小头取大者；挖雷/吃工兵另有专门体系不在此重复计价。 */
+          if (!bombTrade && survives && !isEngineer(dfn) && W.ROOT_EAT_LOOT_K) {
             const gain = this._scoreCombat(st, atk, dfn, side, a.src, a.dst);
-            if (gain > 0) s += Math.min(gain, W.ROOT_SAFE_CAPTURE_BIAS);
+            const loot = W.ROOT_EAT_LOOT_K * matval(dfn);
+            if (gain > 0 || loot > 0) {
+              s += Math.min(Math.max(gain, loot), W.ROOT_EAT_LOOT_CAP) * phBoost;
+            }
           }
         }
         /* 28 轮：小子主动拆明炸弹 —— 净赚子力（炸弹220−排长80=140），还拔掉
@@ -4231,7 +4254,9 @@ class HeuristicAI {
       else if (bombTrade && matval(dfn) >= 700) ps.push('炸弹只换 ≥军长（司令/军长）');
       else if (isBomb(dfn) && !isBomb(atk) && !isEngineer(atk) && matval(atk) < matval(dfn)) ps.push('小子拆弹（净赚子力+拔威胁）');
       else if (isEngineer(dfn) && matval(atk) <= W.ROOT_ENG_TRADE_MAX_VAL) ps.push('小子换工兵（排雷钥匙最值钱）');
-      else if (survives && risk === 0) ps.push('安全净赚吃子（吃后无敌子一步反吃才落袋）');
+      else if (survives && risk === 0) ps.push(matval(dfn) >= 500
+        ? '吃大子 · 安全落袋（对方损失整个子力，能吃就必须吃）'
+        : '安全净赚吃子（吃后无敌子一步反吃才落袋）');
       else if (risk > 0) ps.push('吃子已按反吃风险计价（亏损大于收益就放弃）');
       else ps.push('同归于尽交换（按子力账划算才走）');
     } else if (dfn) {
@@ -6425,7 +6450,25 @@ function rcCompact(rc) {
     desc: rc.desc, label: rc.label || '', detail: rc.detail || '',
     predict: rc.predict ? { desc: rc.predict.desc, label: rc.predict.label || '' } : null,
     plan: (rc.plan && rc.plan.why) ? { why: rc.plan.why } : null,
+    /* 35 轮教练型输出：棋理（阶段 + 归类）随快照持久化，复盘棋理统计的数据源 */
+    teach: (rc.teach && rc.teach.principles) ? { phase: rc.teach.phase, principles: rc.teach.principles.slice(0, 3) } : null,
   };
+}
+/* 35 轮：本局棋理统计 —— 快照里每步建议的 teach.principles 聚合（取棋理名 =「（」前主干），
+ *   按出现频次降序取前 6 条；历史棋局重演时 advisor.choose 重新执行，teach 自动再生成 */
+function aggPrinciples(snaps) {
+  const cnt = new Map();
+  for (const sp of snaps || []) {
+    const t = sp.adv && sp.adv.teach;
+    if (!t || !t.principles) continue;
+    for (const p of t.principles) {
+      const nm = p.split('（')[0];
+      if (!nm) continue;
+      cnt.set(nm, (cnt.get(nm) || 0) + 1);
+    }
+  }
+  return [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6)
+    .map(([nm, k]) => nm + '×' + k).join(' · ');
 }
 
 /* ══════════════ 进程级持久化（localStorage，重启自动恢复）══════════════
@@ -6644,11 +6687,20 @@ function rebuildSnaps(rec) {
   initialSetup(st, mulberry32(rec.seed | 0));
   st.currentSide = rec.first === 'B' ? 'B' : 'R';
   const humanSeat = rec.human === 'B' ? 'B' : 'R';
+  /* 35 轮：老棋局存档无 teach —— 用一次性讲解器（explainAction 只读公开信息、
+   *   与实例 side 无关）在 applyAction 前现算补上（子必须还在 src 上） */
+  let teachAI = null;
+  const teachOf = (side, a) => {
+    if (!teachAI) teachAI = new TL.HeuristicAI('R', mulberry32(97), 0);
+    try { return teachAI.explainAction(st, side, a); } catch (e) { return null; }
+  };
   const snaps = [{ st: cloneState(st), desc: '开局', note: '',
                    lastKey: null, lastSrc: null, popKey: null, adv: null }];
   for (let i = 0; i < rec.moves.length; i++) {
     const a = rec.moves[i];
     const side = st.currentSide, before = st.phase;
+    const adv = Array.isArray(rec.advs) ? (rec.advs[i] || null) : null;
+    const teach = (adv && !adv.teach) ? teachOf(side, a) : null;
     const atkP = a.kind === 'move' ? st.cellPiece.get(a.src) : null;
     const tgtP = a.kind === 'move' ? st.cellPiece.get(a.dst) : null;
     const r = applyAction(st, side, a);
@@ -6670,7 +6722,7 @@ function rebuildSnaps(rec) {
         st.winner = playFirst === 'R' ? 'B' : 'R'; st.winReason = 'nomove';
       }
     }
-    const adv = Array.isArray(rec.advs) ? (rec.advs[i] || null) : null;
+    if (adv && teach) adv.teach = teach;
     snaps.push({
       st: cloneState(st), desc: snapDesc(a, side, atkP, tgtP, st.msg),
       note: adv ? (adv.label + (adv.detail ? '：' + adv.detail : '')) : '',
@@ -6711,6 +6763,13 @@ function renderReplayList() {
   const on = !!(G.replay && G.replay.active);
   el.style.display = on ? '' : 'none';
   $('histStepsTitle').style.display = on ? '' : 'none';
+  /* 35 轮：本局棋理统计行 —— 玩家照着学的抓手（复现「这局 AI 用了哪些棋理」） */
+  const hp = $('histPrinciples');
+  if (hp) {
+    const agg = on ? aggPrinciples(G.replay.snaps) : '';
+    hp.textContent = agg ? ('本局棋理：' + agg) : (on ? '本局棋理：（重演后生成）' : '');
+    hp.style.display = (on && agg) ? '' : 'none';
+  }
   if (!on) return;
   const snaps = G.replay.snaps;
   const cur = G.replay.idx;
@@ -7919,6 +7978,14 @@ function runUiSelfTest() {
       && getComputedStyle($('histSteps')).overflowY === 'auto');
     T('复盘当前步显示「当时建议」',
       G.replay.idx > 0 && $('replayInfo').textContent.indexOf('当时建议') >= 0);
+    /* 35 轮教练型输出：本局棋理统计行 + teach 聚合 */
+    T('本局棋理统计行就位（聚合含频次、格式 名×次数）',
+      $('histPrinciples') && $('histPrinciples').style.display !== 'none'
+      && /本局棋理：/.test($('histPrinciples').textContent)
+      && aggPrinciples([
+           { adv: { teach: { phase: '开局', principles: ['安全净赚吃子（吃后无敌子一步反吃才落袋）', '抢行营'] } } },
+           { adv: { teach: { phase: '开局', principles: ['安全净赚吃子（吃后无敌子一步反吃才落袋）'] } } },
+         ]).indexOf('安全净赚吃子×2') >= 0);
     exitReplay();
     /* ④ 历史棋局回放：进入替换快照、退出还原本局 */
     try { localStorage.setItem(HIST_KEY, JSON.stringify([rec28])); } catch (e) {}
@@ -7932,6 +7999,12 @@ function runUiSelfTest() {
     T('退出历史复盘：快照还原本局活局（复盘不顶掉活局）',
       G.replay.active === false && G.replay.snaps === liveSnaps && G.replay.hist === false);
     T('历史面板元素就绪', !!$('btnHist') && !!$('histOverlay') && !!$('histList') && !!$('btnHistClose'));
+    /* 35 轮：老棋局（存档 advs 无 teach）重演时现算补 teach —— 复盘棋理统计不缺历史数据 */
+    const recOld35 = JSON.parse(JSON.stringify(rec28));
+    (recOld35.advs || []).forEach(x => { if (x) delete x.teach; });
+    const snapsOld35 = rebuildSnaps(recOld35);
+    T('老棋局重演时 teach 现算补上',
+      snapsOld35.some(s => s.adv && s.adv.teach && s.adv.teach.principles && s.adv.teach.principles.length));
   }
 
   // 输出到覆盖层

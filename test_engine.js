@@ -3286,10 +3286,10 @@ TL.W.AB_TIME_MS = 1e9;
      && eEat > eCamp + 80,
      '①安全吃连长根层加分压过占中营（吃 ' + eEat.toFixed(1) + ' vs 营 ' + eCamp.toFixed(1) + '）');
 
-  /* ② 变异验证：安全吃子加分关闭后回落 */
-  const cap0 = TL.W.ROOT_SAFE_CAPTURE_BIAS; TL.W.ROOT_SAFE_CAPTURE_BIAS = 0;
+  /* ② 变异验证：落袋计价关闭后回落（36 轮 ROOT_EAT_LOOT_K 取代旧 280 封顶） */
+  const cap0 = TL.W.ROOT_EAT_LOOT_K; TL.W.ROOT_EAT_LOOT_K = 0;
   const eEat0 = ai27._rootExtra(st27, 'R', eat27, ctx27);
-  TL.W.ROOT_SAFE_CAPTURE_BIAS = cap0;
+  TL.W.ROOT_EAT_LOOT_K = cap0;
   ok(eEat - eEat0 > 80, '②关闭 ROOT_SAFE_CAPTURE_BIAS 后吃子加分回落（-' + (eEat - eEat0).toFixed(1) + '）');
 
   /* ③ 司令（matval≥900）不参与「营位升级第一步」：师长可让营给司令接手，司令同动作无加分 */
@@ -3872,7 +3872,8 @@ TL.W.AB_TIME_MS = 1e9;
   const TL34 = require('./tl_engine.js');
   ok(TL34.W.AB_TIME_MS === 800, '①AB_TIME_MS=800（340→800，交互上限 2s 内）');
   ok(TL34.W.AB_NODE_CAP === 4200, '①AB_NODE_CAP=4200（2200→4200，时间预算下节点不先触顶）');
-  ok(TL34.W.ROOT_SAFE_CAPTURE_BIAS === 280, '①安全净赚吃子封顶 280（160→280，安全闸不变）');
+  ok(TL34.W.ROOT_EAT_LOOT_K === 0.7 && TL34.W.ROOT_EAT_LOOT_CAP === 650,
+     '①落袋计价 K=0.7/CAP=650（36 轮取代旧 280 阶差封顶）');
 
   /* ② 交互延迟冒烟：新预算下单步 choose 必须仍 < 2s（落子延迟上限），且产出合法动作 */
   const lay34 = demoLayout();
@@ -4004,6 +4005,96 @@ TL.W.AB_TIME_MS = 1e9;
      + (ai35.lastChoice && ai35.lastChoice.teach ? ai35.lastChoice.teach.phase : 'null') + '）');
   ok(ai35.lastChoice.teach.principles.length >= 1,
      '⑦teach.principles 非空 →「' + join(ai35.lastChoice.teach) + '」');
+
+  /* ⑧ 棋理分级：开局阶段安全吃子 ×ROOT_OPENING_BOOST（加成只动安全吃子与抢营两处） */
+  ok(TL.W.ROOT_OPENING_BOOST === 1.2, '⑧ROOT_OPENING_BOOST=1.2（开局棋理分级系数）');
+  const stB35 = mk35([['2,7', 'R', '师长'], ['2,6', 'B', '连长'], ['0,1', 'B', '军旗'], ['4,11', 'R', '军旗']], 359);
+  const mvB35 = { kind: 'move', src: '2,7', dst: '2,6' };
+  const ctxB35 = { hunger: 0, probe: 0, march: null };
+  const kBoost = TL.W.ROOT_OPENING_BOOST;
+  const eOn35 = ai35._rootExtra(stB35, 'R', mvB35, ctxB35);
+  TL.W.ROOT_OPENING_BOOST = 1;
+  const eOff35 = ai35._rootExtra(stB35, 'R', mvB35, ctxB35);
+  TL.W.ROOT_OPENING_BOOST = kBoost;
+  const gainB35 = ai35._scoreCombat(stB35, P('R', '师长'), P('B', '连长'), 'R', '2,7', '2,6');
+  /* 36 轮落袋口径：max(阶差小头, matval×K) 再封顶 CAP（连长 120×0.7=84 < gain） */
+  const lootB35 = 0.7 * TL.MATERIAL_VALUE['连长'];
+  const deltaExp35 = (kBoost - 1) * Math.min(Math.max(gainB35, lootB35), TL.W.ROOT_EAT_LOOT_CAP);
+  ok(eOn35 - eOff35 >= deltaExp35 - 0.5 && eOn35 - eOff35 <= deltaExp35 + 0.5,
+     '⑧开局安全吃子加成到账：差 ' + (eOn35 - eOff35).toFixed(1) + ' ≈ ' + deltaExp35.toFixed(1)
+     + '（gain ' + gainB35.toFixed(1) + '×0.2）');
+}
+
+
+/* ══════════ 36) 落袋计价：吃已明大子压过拿信息（用户棋理「千方百计消灭对方棋子」）══════════ */
+{
+  console.log('\n—— 第三十六轮：落袋计价 ROOT_EAT_LOOT_K ——');
+  /* ① 常量声明值：骨架把 AB_TIME_MS 拉满 1e9，声明值断言用干净副本验 */
+  delete require.cache[require.resolve('./tl_engine.js')];
+  const TL36 = require('./tl_engine.js');
+  ok(TL36.W.ROOT_EAT_LOOT_K === 0.7 && TL36.W.ROOT_EAT_LOOT_CAP === 650,
+     '①声明值 K=0.7/CAP=650（干净副本）');
+  ok(TL36.W.ROOT_SAFE_CAPTURE_BIAS === undefined, '①旧 ROOT_SAFE_CAPTURE_BIAS 已删（防重名键静默覆盖）');
+  const TL = require('./tl_engine.js');
+  TL.W.AB_TIME_MS = 1e9;
+
+  const lay36 = demoLayout();
+  const board36 = newState(lay36, 300).board;
+  /* 夹具：与 mk34 同口径——非营空格铺剩余编制（暗格真身不读） */
+  const mk36 = (rev, seed) => {
+    const st = newState(lay36, 300);
+    st.phase = 'PLAY'; st.currentSide = 'B'; st.dead = [];
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    for (const [c, s, r] of rev) { st.cellPiece.set(c, P(s, r)); st.cellRevealed.set(c, true); }
+    const used = {};
+    for (const p of st.cellPiece.values()) if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(P(s, r));
+    const rng = mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !board36.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    return st;
+  };
+  /* ② 截图第 17 步局面：蓝军长坐 (1,7) 营，红师长 (0,6) 铁路口（正要吃蓝旅长 (0,5)）。
+   *    36 轮前：根层 base 吃师长 94.7 < 翻(1,3) 113.8 ⇒ 选翻子。
+   *    36 轮后：落袋 500×0.7×1.2=420 进账 ⇒ 吃师长必须排第一。 */
+  const stJ36 = mk36([['3,2', 'R', '旅长'], ['0,6', 'R', '师长'], ['2,9', 'R', '地雷'], ['2,10', 'R', '军旗'],
+                      ['4,2', 'B', '军旗'], ['2,3', 'B', '团长'], ['1,4', 'B', '工兵'], ['0,5', 'B', '旅长'],
+                      ['1,7', 'B', '军长']], 361);
+  const aiJ36 = new TL.HeuristicAI('B', mulberry32(362), 0);
+  ok(board36.roads.get('1,7').has('0,6'), '②行营斜路 (1,7)↔(0,6) 连通（军长斜吃通道）');
+  const eat36 = { kind: 'move', src: '1,7', dst: '0,6' };
+  ok(legalActions(stJ36, 'B').some(a => a.kind === 'move' && a.src === '1,7' && a.dst === '0,6'),
+     '②军长斜吃师长在合法动作表');
+  const best36 = aiJ36.choose(stJ36);
+  ok(best36.kind === 'move' && best36.src === '1,7' && best36.dst === '0,6',
+     '②军长斜吃红师长被选中（不再是「拿信息」翻子）→ ' + (best36.kind === 'reveal' ? '翻(' + best36.target + ')' : best36.src + '>' + best36.dst));
+  ok(aiJ36.lastChoice.teach && aiJ36.lastChoice.teach.principles.some(p => p.indexOf('吃大子') >= 0),
+     '③teach 归类「吃大子 · 安全落袋」→「' + (aiJ36.lastChoice.teach ? aiJ36.lastChoice.teach.principles.join('；') : '') + '」');
+  /* ④ 反偷看：吃大子棋理只依赖已明 dfn——把红师长翻明信息抹掉后棋理不得出现 */
+  {
+    const stH36 = mk36([['3,2', 'R', '旅长'], ['0,6', 'R', '师长'], ['2,9', 'R', '地雷'], ['2,10', 'R', '军旗'],
+                        ['4,2', 'B', '军旗'], ['2,3', 'B', '团长'], ['1,4', 'B', '工兵'], ['0,5', 'B', '旅长'],
+                        ['1,7', 'B', '军长']], 361);
+    stH36.cellRevealed.set('0,6', false);                 // 红师长藏回暗格
+    const tH36 = aiJ36.explainAction(stH36, 'B', eat36);
+    ok(tH36.principles.every(p => p.indexOf('师长') < 0 && p.indexOf('吃大子') < 0),
+       '④dfn 未翻 ⇒ 不出现「吃大子/军衔名」棋理（反偷看）');
+  }
+  /* ⑤ 安全闸：吃师长后若被敌明旅长一步反吃（虚构邻接），落袋须消失。
+   *    (0,6) 与 (3,2) 不邻接 ⇒ 直接挪红旅长到 (1,6)（公路邻接 (0,6)，旅长吃不动军长
+   *    但 mval 旅长<军长 ⇒ combat='D' 不构成反吃……改用红司令作反吃子才能验罚）。 */
+  {
+    const stR36 = mk36([['1,6', 'R', '司令'], ['0,6', 'R', '师长'], ['2,9', 'R', '地雷'], ['2,10', 'R', '军旗'],
+                        ['4,2', 'B', '军旗'], ['2,3', 'B', '团长'], ['1,4', 'B', '工兵'], ['0,5', 'B', '旅长'],
+                        ['1,7', 'B', '军长']], 363);
+    const aiR36 = new TL.HeuristicAI('B', mulberry32(364), 0);
+    const eEatR = aiR36._rootExtra(stR36, 'B', eat36, { hunger: 0, probe: 0, march: null });
+    const aiS36 = new TL.HeuristicAI('B', mulberry32(364), 0);
+    const eEatS = aiS36._rootExtra(stJ36, 'B', eat36, { hunger: 0, probe: 0, march: null });
+    ok(eEatR < eEatS - 200, '⑤敌司令一步反吃在位 ⇒ 落袋消失转反吃罚（' + eEatR.toFixed(1) + ' vs ' + eEatS.toFixed(1) + '）');
+  }
 }
 
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');

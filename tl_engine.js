@@ -1264,7 +1264,20 @@ const W = {
    *   触发条件本身就是安全定义（吃后存活 + 无敌明子一步反吃 + 净收益为正），
    *   加大封顶只是让这类「落袋收益」在排序里压得更实。
    *   _ab13 --feat 280:160（4 局）净 0 无劣化 → 采纳。 */
-  ROOT_SAFE_CAPTURE_BIAS: 280,    // 27 轮：安全净赚吃子（吃后无敌明子一步反吃）加分上限，压过抢营 bias
+  /* 36 轮（用户棋理「千方百计消灭对方棋子，但又要安全」）：落袋计价取代旧
+   *   ROOT_SAFE_CAPTURE_BIAS=280 的「阶差小头」封顶。旧口径 gain=EAT_WIN+阶差×K，
+   *   「白得一个师长」的大头没入账——军长在营斜吃红师长（截图第 17 步）竟输给
+   *   「拿信息」翻子（根层 base 94.7 vs 113.8）。探针另证：吃师长后 eval 反降 36
+   *   （_hval 量纲师长只有 12.6，营位/半区均衡/暴露罚倒挂）⇒ 落袋必须在根层用
+   *   动作分量纲补足。落袋 = matval(dfn)×K，封顶 CAP 防扛旗级重复计价；
+   *   仍受三重安全闸：survives（攻方存活）+ risk=0（无敌明子一步反吃）+ 非炸弹非工兵。
+   *   A/B：--feat ROOT_EAT_LOOT_K=0.7:0 定夺。 */
+  ROOT_EAT_LOOT_K: 0.7,           // 安全吃已明敌子的落袋系数（×matval(dfn)）
+  ROOT_EAT_LOOT_CAP: 650,         // 落袋封顶（司令 630 满额，防与搜索值重复计价）
+  /* 35 轮棋理分级（用户「开局多抢营的同时消灭能消灭的棋子」）：开局阶段（暗 ≥36）
+   *   安全吃子封顶与抢营加分 ×此系数；中残局=1（交给 campFactor 衰减）。
+   *   棋力是否净赚由 _ab13 --feat ROOT_OPENING_BOOST=1.2:1 定夺。 */
+  ROOT_OPENING_BOOST: 1.2,
   ROOT_UPGRADE_MARCH_MAX_VAL: 900,// 27 轮：司令(900)不参与「营位升级第一步」行军加分
   /* ── 28 轮用户棋感三连 ─────────────────────────────────────────────
    *   ①「蓝方更重要的抢中营，也就是旅长进入中营」—— 中营控制力最强，
@@ -2416,6 +2429,11 @@ class HeuristicAI {
     /* 10-16 第二轮：**截断的**即时分，只用来打破并列、绝不压制搜索（±INSTANT_CLAMP×INSTANT_K）。 */
     const inst = this._scoreRaw(st, a, side);
     s += Math.max(-W.INSTANT_CLAMP, Math.min(W.INSTANT_CLAMP, inst)) * W.INSTANT_K;
+    /* 35 轮棋理分级：开局阶段（暗 ≥36）安全吃子与抢营都加码——「开局多抢营的同时
+     *   消灭尽可能能消灭的对方棋子」（用户棋理）；中残局回落原值，交给 campFactor 衰减。
+     *   _gamePhase 是 O(暗格数) 的轻扫描，每候选一次可忽略。 */
+    const phBoost = (W.ROOT_OPENING_BOOST > 1 && this._gamePhase(st) === '开局')
+      ? W.ROOT_OPENING_BOOST : 1;
     /* ⑦压舱石：只对「净收益为正的主动吃子/炸大子」加（inst>0 门槛，见 W 注释） */
     if (W.ROOT_TACTIC_BIAS && a.kind === 'move' && inst > 0) {
       const tg = st.cellPiece.get(a.dst);
@@ -2484,7 +2502,7 @@ class HeuristicAI {
             if (urg2 === 0) up = hand ? W.ROOT_CAMP_HANDOFF : 0;
             else if (urg2 === 1) up += W.ROOT_CENTER_CAMP_URGENT_BIAS;
           }
-          s += up * cf;
+          s += up * cf * phBoost;   // 35 轮：开局阶段抢营按 phBoost 加码
           // 弃中营（2,3/2,8）去非中营要按静态值扣回：中营控制力最强，别拿它换普通边营
           if (this._isCenterCamp(a.src) && !this._isCenterCamp(a.dst)) {
             s -= W.EVAL_CAMP_CENTER * W.ROOT_CAMP_MID_ABANDON * cf;
@@ -2508,10 +2526,14 @@ class HeuristicAI {
         } else {
           if (isEngineer(dfn)) s += W.ROOT_KILL_ENG_BIAS;
           /* 27 轮用户原则：安全的净赚吃子优先于抢营占位——吃后无敌明子一步反吃
-           *   即为落袋收益，加分压过抢营 bias（封顶防重复计价）；工兵击杀已另计。 */
-          if (!bombTrade && survives && !isEngineer(dfn) && W.ROOT_SAFE_CAPTURE_BIAS) {
+           *   即为落袋收益。36 轮：计价改为「落袋价值」（对方损失整个子力），
+           *   与 _scoreCombat 阶差小头取大者；挖雷/吃工兵另有专门体系不在此重复计价。 */
+          if (!bombTrade && survives && !isEngineer(dfn) && W.ROOT_EAT_LOOT_K) {
             const gain = this._scoreCombat(st, atk, dfn, side, a.src, a.dst);
-            if (gain > 0) s += Math.min(gain, W.ROOT_SAFE_CAPTURE_BIAS);
+            const loot = W.ROOT_EAT_LOOT_K * matval(dfn);
+            if (gain > 0 || loot > 0) {
+              s += Math.min(Math.max(gain, loot), W.ROOT_EAT_LOOT_CAP) * phBoost;
+            }
           }
         }
         /* 28 轮：小子主动拆明炸弹 —— 净赚子力（炸弹220−排长80=140），还拔掉
@@ -3530,7 +3552,9 @@ class HeuristicAI {
       else if (bombTrade && matval(dfn) >= 700) ps.push('炸弹只换 ≥军长（司令/军长）');
       else if (isBomb(dfn) && !isBomb(atk) && !isEngineer(atk) && matval(atk) < matval(dfn)) ps.push('小子拆弹（净赚子力+拔威胁）');
       else if (isEngineer(dfn) && matval(atk) <= W.ROOT_ENG_TRADE_MAX_VAL) ps.push('小子换工兵（排雷钥匙最值钱）');
-      else if (survives && risk === 0) ps.push('安全净赚吃子（吃后无敌子一步反吃才落袋）');
+      else if (survives && risk === 0) ps.push(matval(dfn) >= 500
+        ? '吃大子 · 安全落袋（对方损失整个子力，能吃就必须吃）'
+        : '安全净赚吃子（吃后无敌子一步反吃才落袋）');
       else if (risk > 0) ps.push('吃子已按反吃风险计价（亏损大于收益就放弃）');
       else ps.push('同归于尽交换（按子力账划算才走）');
     } else if (dfn) {

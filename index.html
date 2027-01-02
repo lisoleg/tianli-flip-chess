@@ -594,6 +594,7 @@ color:var(--dim);margin-bottom:16px}
         <div class="ovsub" id="histStats"></div>
         <div class="histlist" id="histList"></div>
         <div class="ovsub" id="histStepsTitle" style="display:none">本局步骤（点击跳步）</div>
+        <div class="ovsub" id="histPrinciples" style="display:none"></div>
         <div class="replaylist" id="histSteps" style="display:none"></div>
         <div class="ovbtns">
           <button class="btn" id="btnHistClear">清空</button>
@@ -1326,7 +1327,25 @@ function rcCompact(rc) {
     desc: rc.desc, label: rc.label || '', detail: rc.detail || '',
     predict: rc.predict ? { desc: rc.predict.desc, label: rc.predict.label || '' } : null,
     plan: (rc.plan && rc.plan.why) ? { why: rc.plan.why } : null,
+    /* 35 轮教练型输出：棋理（阶段 + 归类）随快照持久化，复盘棋理统计的数据源 */
+    teach: (rc.teach && rc.teach.principles) ? { phase: rc.teach.phase, principles: rc.teach.principles.slice(0, 3) } : null,
   };
+}
+/* 35 轮：本局棋理统计 —— 快照里每步建议的 teach.principles 聚合（取棋理名 =「（」前主干），
+ *   按出现频次降序取前 6 条；历史棋局重演时 advisor.choose 重新执行，teach 自动再生成 */
+function aggPrinciples(snaps) {
+  const cnt = new Map();
+  for (const sp of snaps || []) {
+    const t = sp.adv && sp.adv.teach;
+    if (!t || !t.principles) continue;
+    for (const p of t.principles) {
+      const nm = p.split('（')[0];
+      if (!nm) continue;
+      cnt.set(nm, (cnt.get(nm) || 0) + 1);
+    }
+  }
+  return [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6)
+    .map(([nm, k]) => nm + '×' + k).join(' · ');
 }
 
 /* ══════════════ 进程级持久化（localStorage，重启自动恢复）══════════════
@@ -1545,11 +1564,20 @@ function rebuildSnaps(rec) {
   initialSetup(st, mulberry32(rec.seed | 0));
   st.currentSide = rec.first === 'B' ? 'B' : 'R';
   const humanSeat = rec.human === 'B' ? 'B' : 'R';
+  /* 35 轮：老棋局存档无 teach —— 用一次性讲解器（explainAction 只读公开信息、
+   *   与实例 side 无关）在 applyAction 前现算补上（子必须还在 src 上） */
+  let teachAI = null;
+  const teachOf = (side, a) => {
+    if (!teachAI) teachAI = new TL.HeuristicAI('R', mulberry32(97), 0);
+    try { return teachAI.explainAction(st, side, a); } catch (e) { return null; }
+  };
   const snaps = [{ st: cloneState(st), desc: '开局', note: '',
                    lastKey: null, lastSrc: null, popKey: null, adv: null }];
   for (let i = 0; i < rec.moves.length; i++) {
     const a = rec.moves[i];
     const side = st.currentSide, before = st.phase;
+    const adv = Array.isArray(rec.advs) ? (rec.advs[i] || null) : null;
+    const teach = (adv && !adv.teach) ? teachOf(side, a) : null;
     const atkP = a.kind === 'move' ? st.cellPiece.get(a.src) : null;
     const tgtP = a.kind === 'move' ? st.cellPiece.get(a.dst) : null;
     const r = applyAction(st, side, a);
@@ -1571,7 +1599,7 @@ function rebuildSnaps(rec) {
         st.winner = playFirst === 'R' ? 'B' : 'R'; st.winReason = 'nomove';
       }
     }
-    const adv = Array.isArray(rec.advs) ? (rec.advs[i] || null) : null;
+    if (adv && teach) adv.teach = teach;
     snaps.push({
       st: cloneState(st), desc: snapDesc(a, side, atkP, tgtP, st.msg),
       note: adv ? (adv.label + (adv.detail ? '：' + adv.detail : '')) : '',
@@ -1612,6 +1640,13 @@ function renderReplayList() {
   const on = !!(G.replay && G.replay.active);
   el.style.display = on ? '' : 'none';
   $('histStepsTitle').style.display = on ? '' : 'none';
+  /* 35 轮：本局棋理统计行 —— 玩家照着学的抓手（复现「这局 AI 用了哪些棋理」） */
+  const hp = $('histPrinciples');
+  if (hp) {
+    const agg = on ? aggPrinciples(G.replay.snaps) : '';
+    hp.textContent = agg ? ('本局棋理：' + agg) : (on ? '本局棋理：（重演后生成）' : '');
+    hp.style.display = (on && agg) ? '' : 'none';
+  }
   if (!on) return;
   const snaps = G.replay.snaps;
   const cur = G.replay.idx;
@@ -2820,6 +2855,14 @@ function runUiSelfTest() {
       && getComputedStyle($('histSteps')).overflowY === 'auto');
     T('复盘当前步显示「当时建议」',
       G.replay.idx > 0 && $('replayInfo').textContent.indexOf('当时建议') >= 0);
+    /* 35 轮教练型输出：本局棋理统计行 + teach 聚合 */
+    T('本局棋理统计行就位（聚合含频次、格式 名×次数）',
+      $('histPrinciples') && $('histPrinciples').style.display !== 'none'
+      && /本局棋理：/.test($('histPrinciples').textContent)
+      && aggPrinciples([
+           { adv: { teach: { phase: '开局', principles: ['安全净赚吃子（吃后无敌子一步反吃才落袋）', '抢行营'] } } },
+           { adv: { teach: { phase: '开局', principles: ['安全净赚吃子（吃后无敌子一步反吃才落袋）'] } } },
+         ]).indexOf('安全净赚吃子×2') >= 0);
     exitReplay();
     /* ④ 历史棋局回放：进入替换快照、退出还原本局 */
     try { localStorage.setItem(HIST_KEY, JSON.stringify([rec28])); } catch (e) {}
@@ -2833,6 +2876,12 @@ function runUiSelfTest() {
     T('退出历史复盘：快照还原本局活局（复盘不顶掉活局）',
       G.replay.active === false && G.replay.snaps === liveSnaps && G.replay.hist === false);
     T('历史面板元素就绪', !!$('btnHist') && !!$('histOverlay') && !!$('histList') && !!$('btnHistClose'));
+    /* 35 轮：老棋局（存档 advs 无 teach）重演时现算补 teach —— 复盘棋理统计不缺历史数据 */
+    const recOld35 = JSON.parse(JSON.stringify(rec28));
+    (recOld35.advs || []).forEach(x => { if (x) delete x.teach; });
+    const snapsOld35 = rebuildSnaps(recOld35);
+    T('老棋局重演时 teach 现算补上',
+      snapsOld35.some(s => s.adv && s.adv.teach && s.adv.teach.principles && s.adv.teach.principles.length));
   }
 
   // 输出到覆盖层
