@@ -1988,8 +1988,9 @@ TL.W.AB_TIME_MS = 1e9;
   TL.W.CAMP_HALF_BALANCE = 0;
   const gainOff = aiB._evaluate(full, false) - aiB._evaluate(half, false);
   TL.W.CAMP_HALF_BALANCE = bal0;
-  ok(gainOn - gainOff > 5,
-     '上下半区各占一营获得均衡分（零和，实测增益 +' + (gainOn - gainOff).toFixed(1) + '）');
+  ok(Math.abs((gainOn - gainOff) - TL.W.CAMP_HALF_BALANCE) < 0.5,
+     '上下半区各占一营获得均衡分（零和，实测增益 +' + (gainOn - gainOff).toFixed(1)
+     + '，权重 ' + TL.W.CAMP_HALF_BALANCE + '）');
 }
 
 /* ── 12-30 用户棋感：亮出的子尽快进营 / 行营旁翻子白送营权 ────────────────── */
@@ -4232,6 +4233,135 @@ TL.W.AB_TIME_MS = 1e9;
   const best38 = ai38.choose(st38);
   ok(best38.kind === 'move' && best38.src === '0,5' && TL38.isCamp(st38.board, best38.dst),
      '⑦受威胁军长 choose 选中进营（实际 ' + JSON.stringify(best38) + '）');
+}
+
+/* ═══════════════ 第 39 节：工兵被吃计价漏算 + 全链路计价审计 + 缓存 bug ═══════════════ */
+{
+  delete require.cache[require.resolve('./tl_engine.js')];
+  const TL39 = require('./tl_engine.js');
+  const W39 = TL39.W;
+  const mk39 = (rev, clear, seed) => {
+    const st = TL39.newState(TL39.demoLayout(), 300);
+    st.phase = 'PLAY'; st.currentSide = 'B'; st.dead = [];
+    const used = {};
+    for (const [c, s, r] of rev) {
+      st.cellPiece.set(c, TL39.P(s, r)); st.cellRevealed.set(c, true);
+      used[s + '|' + r] = (used[s + '|' + r] || 0) + 1;
+    }
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL39.PIECE_SETUP)
+      for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(TL39.P(s, r));
+    const rng = TL39.mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !st.board.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    for (const c of (clear || [])) {
+      const p = st.cellPiece.get(c);
+      if (p && !st.cellRevealed.get(c)) st.dead.push([p.side, p.rank]);
+      st.cellPiece.set(c, null);
+    }
+    return st;
+  };
+  const FLAGS39 = [['0,0', 'R', '军旗'], ['4,11', 'B', '军旗']];
+  const mkF39 = (rev, clear, seed) => mk39([...rev, ...FLAGS39], clear, seed);
+  const ai39 = new TL39.HeuristicAI('B', TL39.mulberry32(3901), 0);
+  const ctx39 = { hunger: null, probe: null, march: null };
+
+  /* ① 常量单点声明（干净副本，防重名键覆盖） */
+  ok(W39.HANG_ENG_SCARCE === 22 && W39.ENG_STRATEGIC_VALUE === 300
+     && W39.HANG_THREAT2_K === 0.12 && W39.ROOT_BOMB_KILL_LOOT_K === 0.7
+     && W39.ROOT_BIG_CAMP_SEEK === 18,
+     '①工兵稀缺/战略价值/2步悬子/炸大子落袋/进营梯度常量单点生效');
+
+  /* ② 工兵被吃悬子罚：被团长吃、被炸弹碰（原 1.89 / 0 完全漏算） */
+  const st39a = mkF39([['0,5', 'B', '工兵'], ['1,5', 'R', '团长']], null, 391);
+  const st39b = mkF39([['0,5', 'B', '工兵'], ['1,5', 'R', '炸弹']], null, 392);
+  const hv39a = ai39._hangingValue(st39a, 'B'), hv39b = ai39._hangingValue(st39b, 'B');
+  ok(hv39a * W39.EVAL_HANGING_K > 15, '②工兵被敌团长盯悬子罚 ' + (hv39a * W39.EVAL_HANGING_K).toFixed(1) + ' > 15（原 1.89）');
+  ok(hv39b * W39.EVAL_HANGING_K > 15, '②工兵被敌炸弹碰悬子罚 ' + (hv39b * W39.EVAL_HANGING_K).toFixed(1) + ' > 15（原 0 完全漏算）');
+  const st39aR = mkF39([['0,5', 'R', '工兵'], ['1,5', 'B', '团长']], null, 391);
+  ok(Math.abs(ai39._hangingValue(st39aR, 'R') - hv39a) < 0.01, '②悬子工兵溢价换边严格对称（零和不破）');
+
+  /* ③ 工兵 FLEE/ENTER 按战略价值缩放，仍低于军长（层级不倒挂） */
+  const CLEAR39 = ['0,6', '1,6', '2,6', '4,6', '3,5'];
+  const st39e = mkF39([['3,6', 'R', '炸弹'], ['0,5', 'B', '工兵']], CLEAR39, 394);
+  const flee39e = ai39._rootExtra(st39e, 'B', { kind: 'move', src: '0,5', dst: '1,4' }, ctx39);
+  const st39m = mkF39([['3,6', 'R', '炸弹'], ['0,5', 'B', '军长']], CLEAR39, 394);
+  const flee39m = ai39._rootExtra(st39m, 'B', { kind: 'move', src: '0,5', dst: '1,4' }, ctx39);
+  ok(flee39e > 150 && flee39e < flee39m,
+     '③工兵受炸避险 ' + flee39e.toFixed(1) + ' > 150 且 < 军长 ' + flee39m.toFixed(1) + '（战略价值入场、层级不倒挂）');
+
+  /* ④ 吃敌明工兵落袋按战略价值，不再只有 ROOT_KILL_ENG_BIAS=24 */
+  const st39k = mkF39([['2,5', 'B', '连长'], ['2,6', 'R', '工兵']], null, 396);
+  const eatEng39 = ai39._rootExtra(st39k, 'B', { kind: 'move', src: '2,5', dst: '2,6' }, ctx39);
+  ok(eatEng39 > 150, '④安全吃敌明工兵 extra=' + eatEng39.toFixed(1) + ' > 150（原 ~76）');
+
+  /* ⑤ 炸弹换敌司令净收益落袋（防被大子/工兵避险压过） */
+  const st39bomb = mkF39([['1,5', 'R', '炸弹'], ['2,5', 'B', '司令'], ['0,5', 'B', '工兵'], ['3,6', 'R', '炸弹']], CLEAR39, 397);
+  const eBomb39 = ai39._rootExtra(st39bomb, 'R', { kind: 'move', src: '1,5', dst: '2,5' }, ctx39);
+  const eFlee39 = ai39._rootExtra(st39bomb, 'B', { kind: 'move', src: '0,5', dst: '1,4' }, ctx39);
+  ok(eBomb39 > eFlee39 + 100, '⑤炸敌司令 ' + eBomb39.toFixed(1) + ' > 工兵避险 ' + eFlee39.toFixed(1) + ' +100');
+
+  /* ⑥ 缓存 bug：同一 AI 实例跨 choose 就地改 st ⇒ 威胁圈必须刷新（39 轮修） */
+  const st39c = mkF39([['3,6', 'R', '炸弹'], ['0,5', 'B', '军长']], CLEAR39, 398);
+  ok(ai39._threatenedAt(st39c, ai39._threatCover(st39c, 'B'), '0,5', TL39.P('B', '军长')), '⑥初始炸弹 2 步圈含军长');
+  ai39.choose(st39c);
+  st39c.cellPiece.set('3,6', null); st39c.cellRevealed.set('3,6', false); st39c.dead.push(['R', '炸弹']);
+  st39c.currentSide = 'R';
+  const dummy = TL39.legalActions(st39c, 'R')[0];
+  if (dummy) TL39.applyAction(st39c, 'R', dummy);
+  st39c.currentSide = 'B';
+  ai39.choose(st39c);
+  ok(!ai39._threatenedAt(st39c, ai39._threatCover(st39c, 'B'), '0,5', TL39.P('B', '军长')),
+     '⑥就地改写 st 后威胁圈刷新（_covCache 随 choose 失效）');
+  ai39._threatCover(st39c, 'B');
+  const stSetup39 = TL39.cloneState(st39c); stSetup39.phase = 'SETUP';
+  ai39.choose(stSetup39);          // SETUP 轻量路径不进搜索 ⇒ 直接验入口清理
+  ok(ai39._covCache === null, '⑥choose 入口清空威胁圈缓存（提前返回路径也不留陈旧缓存）');
+
+  /* ⑦ 截图第 26 步：红司令+两明炸弹在附近，军长横移无出击分、向空营靠拢有梯度 */
+  const REV39 = [['1,2', 'R', '司令'], ['0,3', 'R', '地雷'], ['2,3', 'B', '旅长'],
+                 ['0,4', 'B', '工兵'], ['1,4', 'R', '工兵'], ['3,4', 'R', '连长'],
+                 ['0,5', 'B', '军长'], ['4,5', 'B', '团长'],
+                 ['3,9', 'R', '炸弹'], ['4,10', 'R', '炸弹'], ['1,10', 'B', '地雷']];
+  const CLEAR39D = ['2,2', '1,3', '2,4', '1,5', '2,5', '0,6', '2,6', '3,6', '4,6',
+                    '0,7', '1,7', '3,7', '2,8', '1,9', '3,10', '4,9'];
+  const st39d = mk39([...REV39, ...FLAGS39], CLEAR39D, 3910);
+  const eJit39 = ai39._rootExtra(st39d, 'B', { kind: 'move', src: '0,5', dst: '1,5' }, ctx39);
+  const eSeek39 = ai39._rootExtra(st39d, 'B', { kind: 'move', src: '0,5', dst: '0,6' }, ctx39);
+  ok(W39.HANG_THREAT2_K > 0 && eSeek39 > eJit39 + 10,
+     '⑦明炸弹在场军长无意义横移 ' + eJit39.toFixed(1) + ' < 向空营靠拢 ' + eSeek39.toFixed(1));
+  const st39noBomb = TL39.cloneState(st39d);
+  for (const c of ['3,9', '4,10']) {
+    const p = st39noBomb.cellPiece.get(c);
+    st39noBomb.cellPiece.set(c, null); st39noBomb.cellRevealed.set(c, false);
+    st39noBomb.dead.push([p.side, p.rank]);
+  }
+  const sortieAct39 = { kind: 'move', src: '0,5', dst: '1,5' };
+  ok(!ai39._marshalSortie(st39d, sortieAct39, 'B') && ai39._marshalSortie(st39noBomb, sortieAct39, 'B'),
+     '⑦明炸弹在场 ⇒ 出击判据关闭；炸弹全灭 ⇒ 同一动作恢复出击（对照）');
+
+  /* ⑧ 叶子 2 步悬子罚：隔 1 步炸弹滑覆盖有罚、关开关归零 */
+  const hvOn39 = ai39._hangingValue(st39e, 'B');
+  W39.HANG_THREAT2_K = 0;
+  const hvOff39 = ai39._hangingValue(st39e, 'B');
+  W39.HANG_THREAT2_K = 0.12;
+  ok(hvOn39 > hvOff39 + 0.5, '⑧叶子补 2 步滑悬子罚：' + hvOff39.toFixed(1) + ' → ' + hvOn39.toFixed(1));
+
+  /* ⑨ 挖雷不与落袋重复计价（!isMine(dfn)） */
+  const st39mine = mk39([['2,5', 'B', '工兵'], ['2,6', 'R', '地雷'], ...FLAGS39], null, 399);
+  const eMineOn = ai39._rootExtra(st39mine, 'B', { kind: 'move', src: '2,5', dst: '2,6' }, ctx39);
+  const kLoot39 = W39.ROOT_EAT_LOOT_K; W39.ROOT_EAT_LOOT_K = 0;
+  const eMineOff = ai39._rootExtra(st39mine, 'B', { kind: 'move', src: '2,5', dst: '2,6' }, ctx39);
+  W39.ROOT_EAT_LOOT_K = kLoot39;
+  ok(Math.abs(eMineOn - eMineOff) < 0.01, '⑨挖雷不再叠加落袋收益（重复计价已修）');
+
+  /* ⑩ 反偷看：威胁圈/悬子账只读已翻明子 */
+  const st39hid = mkF39([['3,6', 'R', '炸弹'], ['0,5', 'B', '军长']], CLEAR39, 384);
+  st39hid.cellRevealed.set('3,6', false);
+  ok(!ai39._threatenedAt(st39hid, ai39._threatCover(st39hid, 'B'), '0,5', TL39.P('B', '军长'))
+     && ai39._hangingValue(st39hid, 'B') < 0.01,
+     '⑩敌炸弹未翻出 ⇒ 威胁圈/悬子账均无反应（暗子身份绝不读）');
 }
 
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');
