@@ -770,8 +770,11 @@ function layout() {
   const reason = $('reasonLog');
   const vv = window.visualViewport;
   const viewH = vv ? vv.height : window.innerHeight;   // 真实可视高度（避开系统栏与页面缩放）
-  // 窄屏（≤420 CSS px）或矮屏（≤760 CSS px）都进紧凑模式，避免 5 个按钮把玩家名挤没
-  const compact = viewH <= 760 || window.innerWidth <= 420;
+  // 窄屏或矮屏都进紧凑模式，避免 5 个按钮把玩家名挤没。
+  // 45 轮用户反馈「字体突然变大」：部分手机/WebView 的实际 CSS 宽度会落在 421~600
+  //   （显示大小/折叠屏/宽视口），旧阈值 420 恰好漏掉 ⇒ 误用桌面大字版（面板 168 高、
+  //   字号 +20%、棋盘被挤小）。把宽度阈值放宽到 620、高度到 800，手机竖屏一律紧凑。
+  const compact = viewH <= 800 || window.innerWidth <= 620;
   document.documentElement.classList.toggle('compact', compact);
   const stagePad = compact ? 12 : 20;        // .stage 内边距×2 + 边框
   const wrapPadX = compact ? 6 : 20;         // .boardwrap 左右内边距

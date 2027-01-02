@@ -4733,5 +4733,263 @@ TL.W.AB_TIME_MS = 1e9;
      '⑤暗格身份互换后抽样世界逐格一致（只读公开信念池）');
 }
 
+/* ── 第 45 节：营位让贤 + 出营行军门槛（d1===1） ── */
+{
+  const TL45 = require('./tl_engine.js');
+  const W45 = TL45.W;
+  delete require.cache[require.resolve('./tl_engine.js')];
+  const W45c = require('./tl_engine.js').W;
+  ok(W45c.ROOT_CAMP_YIELD_PEN === 40,
+     '①营位让贤常量声明 ROOT_CAMP_YIELD_PEN=40');
+
+  const lay45 = TL45.demoLayout();
+  const mk45 = (rev, clear, seed, side) => {
+    const st = TL45.newState(lay45, 300);
+    st.phase = 'PLAY'; st.currentSide = side || 'B'; st.dead = []; st.history = [];
+    const used = {};
+    for (const [c, s, r] of rev) {
+      st.cellPiece.set(c, TL45.P(s, r)); st.cellRevealed.set(c, true);
+      used[s + '|' + r] = (used[s + '|' + r] || 0) + 1;
+    }
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL45.PIECE_SETUP)
+      for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(TL45.P(s, r));
+    const rng = TL45.mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !st.board.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    for (const c of (clear || [])) {
+      const p = st.cellPiece.get(c);
+      if (p && !st.cellRevealed.get(c)) { st.dead.push([p.side, p.rank]); st.cellPiece.set(c, null); }
+    }
+    return st;
+  };
+  const ctx45 = { hunger: null, probe: null, march: null };
+  /* A：第15步截图 团长(2,5) 旅长(4,5) 都想进 (3,4)；(1,4) 也空 */
+  const stA45 = mk45([
+    ['2,5', 'B', '团长'], ['4,5', 'B', '旅长'], ['3,5', 'B', '地雷'], ['1,3', 'B', '地雷'],
+    ['2,3', 'B', '工兵'], ['2,8', 'B', '军长'], ['2,10', 'R', '地雷'], ['1,9', 'R', '营长'],
+  ], ['0,10', '2,6', '2,4', '3,3'], 451, 'B');
+  const ai45 = new TL45.HeuristicAI('B', TL45.mulberry32(452), 0);
+  const aSmall45 = { kind: 'move', src: '2,5', dst: '3,4' };
+  const aBig45 = { kind: 'move', src: '4,5', dst: '3,4' };
+  const aYield45 = { kind: 'move', src: '2,5', dst: '1,4' };
+  const yTo = ai45._campYieldTo(stA45, '3,4', 'B', TL45.P('B', '团长'));
+  const yToBig = ai45._campYieldTo(stA45, '3,4', 'B', TL45.P('B', '旅长'));
+  const yAlt = ai45._campYieldAlt(stA45, '2,5', '1,4', 'B', TL45.P('B', '团长'));
+  ok(yTo && yTo.rank === '旅长' && !yToBig && yAlt && yAlt.camp === '3,4'
+     && yAlt.big.rank === '旅长',
+     '②营位让贤判定：团长进 (3,4) 要让给邻营旅长，改走 (1,4) 时指出让出 (3,4)');
+
+  const eSmallOn = ai45._rootExtra(stA45, 'B', aSmall45, ctx45);
+  const eBigOn = ai45._rootExtra(stA45, 'B', aBig45, ctx45);
+  const eYieldOn = ai45._rootExtra(stA45, 'B', aYield45, ctx45);
+  const kY45 = W45.ROOT_CAMP_YIELD_PEN;
+  W45.ROOT_CAMP_YIELD_PEN = 0;
+  const eSmallOff = ai45._rootExtra(stA45, 'B', aSmall45, ctx45);
+  const eYieldOff = ai45._rootExtra(stA45, 'B', aYield45, ctx45);
+  W45.ROOT_CAMP_YIELD_PEN = kY45;
+  ok(Math.abs((eSmallOff - eSmallOn) - 40) < 0.01
+     && Math.abs(eYieldOff - eYieldOn) < 0.01
+     && eBigOn > eSmallOn + 30 && eYieldOn > eSmallOn + 30,
+     '③团长抢 (3,4) 罚 40、改走 (1,4) 不罚且分最高（' + eSmallOn.toFixed(1)
+     + ' / ' + eYieldOn.toFixed(1) + ' / ' + eBigOn.toFixed(1) + '）');
+  const tY45 = ai45.explainAction(stA45, 'B', aYield45);
+  ok(tY45.principles.some(p => p.indexOf('营位让贤') >= 0),
+     '④教棋盘讲出营位让贤 →「' + tY45.principles.join(' / ') + '」');
+
+  /* B：第19步截图 旅长(3,4)→(2,5) 距雷旁营 (3,9) 4 步（暗子>12）→ 行军分必须为 0 */
+  const stB45 = mk45([
+    ['1,4', 'B', '团长'], ['3,4', 'B', '旅长'], ['3,5', 'B', '地雷'], ['1,3', 'B', '地雷'],
+    ['2,3', 'B', '工兵'], ['2,8', 'B', '军长'], ['1,7', 'B', '司令'],
+    ['2,10', 'R', '地雷'], ['1,9', 'R', '营长'],
+  ], ['0,10', '0,8', '2,6', '2,5', '4,5', '2,4', '3,3', '2,7'], 453, 'B');
+  let dark45 = 0;
+  for (const [c, p] of stB45.cellPiece) if (p && !stB45.cellRevealed.get(c)) dark45++;
+  const aiB45 = new TL45.HeuristicAI('B', TL45.mulberry32(454), 0);
+  const step45 = aiB45._campUpgradeStep(stB45, { kind: 'move', src: '3,4', dst: '2,5' },
+    TL45.P('B', '旅长'), 'B');
+  ok(dark45 > 12 && step45 === 0 && aiB45._campStrategic(stB45, '3,9', 'B').val > 0,
+     '⑤旅长出营行军必须下一步就进营（暗子 ' + dark45 + ' >12 时 d1=4 给 0，实测 '
+     + step45 + '）');
+}
+
+/* ── 第 46 节：封死必吃（一步断退路）+ 威胁圈内挪步白费（x 射线） + 未清雷不追旗 ── */
+{
+  const TL46 = require('./tl_engine.js');
+  const W46 = TL46.W;
+  delete require.cache[require.resolve('./tl_engine.js')];
+  const W46c = require('./tl_engine.js').W;
+  ok(W46c.ROOT_TRAP_NEXT_K === 0.45 && W46c.ROOT_DOOMED_SHUFFLE_PEN === 90
+     && W46c.CAND_CAMP_MVAL_K === 3,
+     '①常量单点声明（TRAP_NEXT_K=0.45 / DOOMED_SHUFFLE_PEN=90 / CAND_CAMP_MVAL_K=3）');
+
+  const lay46 = TL46.demoLayout(), board46 = TL46.newState(lay46, 300).board;
+  const ctx46 = { hunger: null, probe: null, march: null };
+
+  /* 图1 第37步：蓝团长(3,1) 一步封死红工兵(4,2) 唯一退路 */
+  const REV37 = [
+    ['1,10', 'R', '连长'], ['2,10', 'R', '地雷'], ['1,9', 'R', '营长'], ['3,9', 'B', '师长'], ['4,9', 'B', '连长'],
+    ['2,8', 'B', '军长'], ['1,7', 'R', '司令'], ['0,6', 'B', '旅长'], ['3,5', 'B', '地雷'], ['1,4', 'B', '团长'],
+    ['3,4', 'B', '旅长'], ['1,3', 'B', '地雷'], ['2,3', 'B', '工兵'], ['4,3', 'R', '旅长'], ['0,2', 'B', '炸弹'],
+    ['1,2', 'B', '工兵'], ['3,2', 'R', '工兵'], ['4,2', 'R', '工兵'], ['0,1', 'B', '排长'], ['3,1', 'B', '团长'],
+  ];
+  const DARK37 = ['0,11', '1,11', '2,11', '3,11', '4,11', '3,10', '0,9', '2,9', '1,8', '3,8', '4,8',
+    '0,7', '2,7', '4,7', '1,6', '3,6', '4,6', '0,5', '1,5', '0,4', '4,4', '0,3', '1,1',
+    '0,0', '1,0', '2,0', '3,0', '4,0'];
+  const mk37 = () => {
+    const st = TL46.newState(lay46, 300);
+    st.phase = 'PLAY'; st.currentSide = 'B'; st.dead = []; st.history = new Array(37).fill({});
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    const used = {};
+    for (const [c, s, r] of REV37) {
+      st.cellPiece.set(c, TL46.P(s, r)); st.cellRevealed.set(c, true);
+      used[s + '|' + r] = (used[s + '|' + r] || 0) + 1;
+    }
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL46.PIECE_SETUP)
+      for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(TL46.P(s, r));
+    const rng = TL46.mulberry32(3701);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    DARK37.forEach((c, i) => st.cellPiece.set(c, pool[i]));
+    for (let i = DARK37.length; i < pool.length; i++) st.dead.push([pool[i].side, pool[i].rank]);
+    return st;
+  };
+  const st37 = mk37();
+  const ai37 = new TL46.HeuristicAI('B', TL46.mulberry32(3702), 0);
+  const aTrap37 = { kind: 'move', src: '3,1', dst: '4,1' };
+  ok(ai37._trapNextLoot(st37, 'B', aTrap37, TL46.P('B', '团长')) > 80,
+     '②团长(3,1)→(4,1) 一步封死红工兵(4,2) → 下一步必吃折现 '
+     + ai37._trapNextLoot(st37, 'B', aTrap37, TL46.P('B', '团长')).toFixed(1));
+  const eTrapOn = ai37._rootExtra(st37, 'B', aTrap37, ctx46);
+  const kT46 = W46.ROOT_TRAP_NEXT_K;
+  W46.ROOT_TRAP_NEXT_K = 0;
+  const eTrapOff = ai37._rootExtra(st37, 'B', aTrap37, ctx46);
+  W46.ROOT_TRAP_NEXT_K = kT46;
+  ok(eTrapOn - eTrapOff > 80,
+     '③封死必吃进根层额外分：开 ' + eTrapOn.toFixed(1) + ' vs 关 ' + eTrapOff.toFixed(1));
+  const tag37 = ai37._actionTag(st37, aTrap37, 'B');
+  ok(tag37.label === '封死必吃', '④教棋盘标签「' + tag37.label + '」');
+  /* 反偷看：红工兵未翻开时不得折现 */
+  const st37h = mk37();
+  st37h.cellRevealed.set('4,2', false);
+  const eTrapHid = ai37._rootExtra(st37h, 'B', aTrap37, ctx46);
+  const st37h2 = mk37();
+  st37h2.cellRevealed.set('4,2', false);
+  W46.ROOT_TRAP_NEXT_K = 0;
+  const eTrapHid0 = ai37._rootExtra(st37h2, 'B', aTrap37, ctx46);
+  W46.ROOT_TRAP_NEXT_K = kT46;
+  ok(Math.abs(eTrapHid - eTrapHid0) < 0.01
+     && ai37._trapNextLoot(st37h, 'B', aTrap37, TL46.P('B', '团长')) === 0,
+     '⑤暗格身份绝不读：红工兵未翻开 → 封死必吃不折现');
+  const best37 = ai37.choose(st37);
+  ok(best37.kind === 'move' && best37.src === '3,1' && best37.dst === '4,1'
+     && ai37.lastChoice.label === '封死必吃',
+     '⑥团长有机会吃工兵就去吃：choose = ' + JSON.stringify(best37)
+     + '（margin ' + ai37.lastChoice.margin + '）');
+
+  /* 图2 第73步：蓝连长(1,1) 被红旅长(4,1) 沿 y=1 铁路瞄准，沿铁路怎么挪都被吃 */
+  const REV46 = [
+    ['2,11', 'B', '炸弹'], ['0,10', 'R', '连长'], ['2,10', 'R', '地雷'], ['0,9', 'R', '炸弹'], ['1,9', 'R', '营长'],
+    ['2,9', 'B', '司令'], ['3,9', 'B', '师长'], ['4,9', 'B', '连长'], ['2,8', 'B', '军长'], ['0,7', 'R', '团长'],
+    ['1,7', 'R', '司令'], ['3,7', 'R', '团长'], ['1,5', 'B', '地雷'], ['3,5', 'B', '地雷'], ['1,4', 'B', '团长'],
+    ['3,4', 'B', '旅长'], ['1,3', 'B', '地雷'], ['2,3', 'B', '工兵'], ['1,2', 'B', '工兵'], ['3,2', 'R', '工兵'],
+    ['1,1', 'B', '连长'], ['4,1', 'R', '旅长'], ['1,0', 'R', '军旗'], ['2,0', 'B', '连长'], ['3,0', 'B', '军旗'],
+  ];
+  const DARK46 = ['0,11', '1,11', '3,11', '4,11', '1,8', '4,8', '2,7', '0,5', '0,0', '4,0'];
+  const DEAD_R46 = ['师长', '营长', '连长', '连长', '排长', '工兵', '炸弹', '地雷'];
+  const DEAD_B46 = ['师长', '旅长', '团长', '排长', '排长', '排长', '炸弹'];
+  const HID_R46 = ['军长', '师长', '旅长', '排长', '排长', '工兵', '地雷'];
+  const HID_B46 = ['营长', '营长', '工兵'];
+  const mk46 = () => {
+    const st = TL46.newState(lay46, 300);
+    st.phase = 'PLAY'; st.currentSide = 'B'; st.history = new Array(73).fill({});
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    for (const [c, s, r] of REV46) {
+      st.cellPiece.set(c, TL46.P(s, r)); st.cellRevealed.set(c, true);
+    }
+    st.dead = [];
+    for (const r of DEAD_R46) st.dead.push(['R', r]);
+    for (const r of DEAD_B46) st.dead.push(['B', r]);
+    const hid = HID_R46.map(r => TL46.P('R', r)).concat(HID_B46.map(r => TL46.P('B', r)));
+    hid.forEach((p, i) => st.cellPiece.set(DARK46[i], p));
+    st.redMinesCleared = 0; st.blueMinesCleared = 0;
+    return st;
+  };
+  const st46 = mk46();
+  const ai46 = new TL46.HeuristicAI('B', TL46.mulberry32(4602), 0);
+  const lian = TL46.P('B', '连长');
+  const cov46 = ai46._threatCover(st46, 'B');
+  ok(ai46._slideThreatThrough(st46, 'B', '1,1', '0,1', lian)
+     && ai46._slideThreatThrough(st46, 'B', '1,1', '2,1', lian)
+     && ai46._slideThreatThrough(st46, 'B', '1,1', '3,1', lian)
+     && !ai46._slideThreatThrough(st46, 'B', '1,1', '1,2', lian)
+     && ai46._threatenedAt(st46, cov46, '1,1', lian),
+     '⑦x 射线威胁：连长(1,1) 沿 y=1 铁路挪到 (0,1)/(2,1)/(3,1) 仍被红旅长吃');
+
+  const aDoom46 = { kind: 'move', src: '1,1', dst: '0,1' };
+  const eDoomOn = ai46._rootExtra(st46, 'B', aDoom46, ctx46);
+  const kD46 = W46.ROOT_DOOMED_SHUFFLE_PEN;
+  W46.ROOT_DOOMED_SHUFFLE_PEN = 0;
+  const eDoomOff = ai46._rootExtra(st46, 'B', aDoom46, ctx46);
+  W46.ROOT_DOOMED_SHUFFLE_PEN = kD46;
+  ok(eDoomOn < -50 && eDoomOff - eDoomOn > 20,
+     '⑧威胁圈内挪步白费罚：开 ' + eDoomOn.toFixed(1) + ' vs 关 ' + eDoomOff.toFixed(1));
+  const tag46 = ai46._actionTag(st46, aDoom46, 'B');
+  ok(tag46.label !== '逼近军旗',
+     '⑨未清雷不追旗：连长(1,1)→(0,1) 标签「' + tag46.label + '」不再误标逼近军旗');
+  /* ⑨b 标签方向：清完雷后「更近 = 逼近军旗、更远 = 机动」（防 fb>fa 写反） */
+  const stTag46 = TL46.newState(lay46);
+  stTag46.phase = 'PLAY'; stTag46.currentSide = 'B';
+  for (const c of stTag46.board.cells) { stTag46.cellPiece.set(c, null); stTag46.cellRevealed.set(c, false); }
+  const putT = (x, y, s, r) => {
+    stTag46.cellPiece.set(TL46.K(x, y), TL46.P(s, r));
+    stTag46.cellRevealed.set(TL46.K(x, y), true);
+  };
+  putT(1, 0, 'R', '军旗'); putT(4, 11, 'B', '军旗'); putT(2, 1, 'B', '团长');
+  stTag46.redMinesCleared = 3;
+  const tagNear = ai46._actionTag(stTag46, { kind: 'move', src: '2,1', dst: '2,0' }, 'B').label;
+  const tagFar = ai46._actionTag(stTag46, { kind: 'move', src: '2,1', dst: '3,1' }, 'B').label;
+  stTag46.redMinesCleared = 0;
+  const tagNear0 = ai46._actionTag(stTag46, { kind: 'move', src: '2,1', dst: '2,0' }, 'B').label;
+  ok(tagNear === '逼近军旗' && tagFar === '机动' && tagNear0 === '机动',
+     '⑨b标签方向：清雷后近旗=「' + tagNear + '」/ 远旗=「' + tagFar
+     + '」/ 未清雷=「' + tagNear0 + '」');
+  const fa46 = (clr) => {
+    const st = mk46(); st.redMinesCleared = clr;
+    return ai46._flagApproach(st, '0,1', 'B');
+  };
+  ok(Math.abs(fa46(0)) < 1e-9 && fa46(1) < 0 && fa46(3) < fa46(1),
+     '⑩_flagApproach gate=cleared/3：0→' + fa46(0) + ' / 1→' + fa46(1).toFixed(2)
+     + ' / 3→' + fa46(3).toFixed(2));
+  const best46 = ai46.choose(st46);
+  ok(!(best46.kind === 'move' && best46.src === '1,1'),
+     '⑪第73步不再让连长送死：choose = ' + JSON.stringify(best46)
+     + '（' + ai46.lastChoice.label + '）');
+
+  /* ⑫候选桶大子优先：稀疏夹具里对手 司令(2,5)→空营(3,4) 必须进候选（否则 α-β 漏最佳应手） */
+  const stBoom = TL46.newState(lay46);
+  stBoom.phase = 'PLAY'; stBoom.currentSide = 'R';
+  for (const c of stBoom.board.cells) { stBoom.cellPiece.set(c, null); stBoom.cellRevealed.set(c, false); }
+  const putB = (x, y, side, rank) => {
+    stBoom.cellPiece.set(TL46.K(x, y), { side, rank });
+    stBoom.cellRevealed.set(TL46.K(x, y), true);
+  };
+  putB(1, 5, 'R', '炸弹'); putB(2, 5, 'B', '司令');
+  putB(2, 11, 'B', '军旗'); putB(2, 0, 'R', '军旗');
+  putB(0, 9, 'B', '工兵'); putB(0, 1, 'B', '排长');
+  putB(4, 7, 'R', '工兵'); putB(0, 11, 'R', '排长');
+  const aiBoom = new TL46.HeuristicAI('R', () => 0.5, 0);
+  const standBoom = aiBoom._simulate(stBoom, 'R', { kind: 'move', src: TL46.K(1, 5), dst: TL46.K(1, 4) });
+  const keyBoom = a => a.kind === 'move' ? a.src + '>' + a.dst : 'r' + a.target;
+  const candsOn = aiBoom._candidates(standBoom, 'B', 1, false).map(keyBoom);
+  const kCamp46 = W46.CAND_CAMP_MVAL_K;
+  W46.CAND_CAMP_MVAL_K = 0;
+  const candsOff = aiBoom._candidates(standBoom, 'B', 1, false).map(keyBoom);
+  W46.CAND_CAMP_MVAL_K = kCamp46;
+  ok(candsOn.indexOf('2,5>3,4') >= 0 && candsOff.indexOf('2,5>3,4') < 0,
+     '⑫候选桶大子优先：司令(2,5)→空营(3,4) 进候选（关权重则被挤出）');
+}
+
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');
 process.exit(fail ? 1 : 0);
