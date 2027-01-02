@@ -1847,6 +1847,8 @@ class HeuristicAI {
       const bp = this._beliefPlan(st, side, best, this._belief(st));
       if (bp.why) this.lastChoice.plan = bp;
     }
+    /* 35 轮：教练型输出 —— 阶段 + 棋理归类挂在决策上，建议面板照此讲解 */
+    this.lastChoice.teach = this.explainAction(st, side, best);
     /* 18 轮：对最佳着法做「对手最强回应」预测（只读公开信息，仅用于思路面板）。 */
     {
       const st2f = this._simulate(st, side, best);
@@ -3494,6 +3496,70 @@ class HeuristicAI {
     const [sx, sy] = unK(a.src), [dx, dy] = unK(a.dst);
     const nm = atk ? SHORT[atk.rank] : '子';
     return nm + '(' + sx + ',' + sy + ')→(' + dx + ',' + dy + ')';
+  }
+
+  /* ── 35 轮：教练型输出 —— 阶段判定 + 棋理归类（人类可学习模仿）──────────
+   *   只读公开信息（暗子身份绝不读：dfn 未翻只按「暗子」说话）。
+   *   棋理名与权重注释里的条目一一对应，玩家照着学的抓手。 */
+  _gamePhase(st) {
+    let dark = 0;
+    for (const [c, p] of st.cellPiece) if (p && !st.cellRevealed.get(c)) dark++;
+    if (dark >= 36) return '开局';          // 大半编制未翻：定色/抢营/信息期
+    if (dark >= W.AB_DEPTH_DARK) return '中局'; // 与搜索深度阈值同口径
+    return '残局';
+  }
+
+  explainAction(st, side, a) {
+    const phase = this._gamePhase(st);
+    const ps = [];
+    if (a.kind === 'reveal') {
+      ps.push('翻子定色 · 拿信息');
+      if (W.REVEAL_BIG_EXPOSED_PEN && this._exposedBigAdjacent(st, a.target, side)) {
+        ps.push('避开大子旁翻棋（防暗炸弹）');
+      }
+      return { phase, principles: ps };
+    }
+    const atk = st.cellPiece.get(a.src);
+    const dfn = st.cellPiece.get(a.dst);
+    if (dfn && dfn.side !== side && st.cellRevealed.get(a.dst)) {
+      const bombTrade = isBomb(atk) && !isMine(dfn) && !isFlag(dfn);
+      const survives = combat(atk, dfn) === 'A';
+      const risk = (!bombTrade && survives) ? this._recaptureRisk(st, a.dst, side, atk) : 0;
+      if (isMine(dfn) && isEngineer(atk)) ps.push('工兵排雷（雷必须工兵挖）');
+      else if (isMine(dfn) && isBomb(atk)) ps.push('炸雷推进旗门（无工兵/旗门将开时才对）');
+      else if (bombTrade && matval(dfn) >= 700) ps.push('炸弹只换 ≥军长（司令/军长）');
+      else if (isBomb(dfn) && !isBomb(atk) && !isEngineer(atk) && matval(atk) < matval(dfn)) ps.push('小子拆弹（净赚子力+拔威胁）');
+      else if (isEngineer(dfn) && matval(atk) <= W.ROOT_ENG_TRADE_MAX_VAL) ps.push('小子换工兵（排雷钥匙最值钱）');
+      else if (survives && risk === 0) ps.push('安全净赚吃子（吃后无敌子一步反吃才落袋）');
+      else if (risk > 0) ps.push('吃子已按反吃风险计价（亏损大于收益就放弃）');
+      else ps.push('同归于尽交换（按子力账划算才走）');
+    } else if (dfn) {
+      ps.push('吃暗子（身份未知，按信念池期望计价）');
+    } else if (atk) {
+      const srcCamp = isCamp(st.board, a.src), dstCamp = isCamp(st.board, a.dst);
+      if (dstCamp && !srcCamp) {
+        if (this._isCenterCamp(a.dst)) {
+          const urg = this._campContested(st, a.dst, side);
+          ps.push(urg ? '抢中营（对方一步可达，迟一步就没）' : '占中营（全场控制力最强）');
+        } else ps.push('抢行营（保底 4 个营 + 安全落脚点）');
+      } else if (srcCamp && dstCamp) {
+        if (this._campHandoff(st, a.src, side, atk)) ps.push('让营给大子（小让大，营没丢）');
+        else if (this._campBlockCount(st, a.dst, side) > 0) ps.push('堵营阻进（剥夺对方落脚点）');
+        else ps.push('营间换位');
+      } else {
+        const hunt = isBomb(atk) ? this._bombHuntBonus(st, a.src, a.dst, side) : 0;
+        const hap = this._huntApproach(st, a.src, a.dst, atk, side);
+        if (hunt > 0) ps.push('炸弹逼近敌大子（留作威慑，不轻炸）');
+        else if (hap > 0) ps.push('逼近下一步吃得掉的目标');
+        else if (isEngineer(atk) && this._nearEnemyMine(st, a.dst, side)) ps.push('工兵占雷旁黄金位');
+        else if (this._isCenterCamp(a.src)) ps.push('从中营策应（不动则守最值钱的营）');
+        else ps.push('占位机动（不白走）');
+      }
+      if (!isCamp(st.board, a.dst) && this._recaptureRisk(st, a.dst, side, atk) > 0) {
+        ps.push('落点有被吃风险（已计价）');
+      }
+    }
+    return { phase, principles: ps };
   }
 
   /* 动作战术标签 + 一句话理由（判断"这步在干什么"） */

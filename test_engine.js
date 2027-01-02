@@ -3913,5 +3913,98 @@ TL.W.AB_TIME_MS = 1e9;
   ok(msM34 < 2000, '③中局单步耗时 ' + msM34 + 'ms < 2000ms');
 }
 
+
+/* ══════════ 35) 教练型输出：阶段判定 + 棋理归类（人类可学习模仿）══════════ */
+{
+  console.log('\n—— 第三十五轮：棋理讲解 teach（阶段 + 棋理）——');
+  const lay35 = demoLayout();
+  const board35 = newState(lay35, 300).board;
+  const mk35 = (rev, seed) => {
+    const st = newState(lay35, 300);
+    st.phase = 'PLAY'; st.currentSide = 'R'; st.dead = [];
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    for (const [c, s, r] of rev) { st.cellPiece.set(c, P(s, r)); st.cellRevealed.set(c, true); }
+    const used = {};
+    for (const p of st.cellPiece.values()) if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(P(s, r));
+    const rng = mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !board35.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    return st;
+  };
+  const ai35 = new TL.HeuristicAI('R', mulberry32(35), 0);
+  const join = t => t.principles.join('|');
+
+  /* ① 阶段判定：满编制开局 = 开局；稀疏残局 = 残局 */
+  const stP35 = newState(lay35, 300);
+  initialSetup(stP35, mulberry32(351));
+  ok(ai35._gamePhase(stP35) === '开局', '①满编制开局阶段 = 开局');
+  const stE35 = mk35([['0,11', 'R', '排长'], ['0,10', 'R', '团长'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 352);
+  /* 稀疏残局：暗格清空 + 全编制差额记入 dead（编制守恒，hiddenPool 自洽） */
+  for (const c of stE35.board.cells) if (!board35.campCells.has(c)) stE35.cellPiece.set(c, null);
+  for (const c of stE35.board.cells) stE35.cellRevealed.set(c, false);
+  for (const [c, s, r] of [['0,11', 'R', '排长'], ['0,10', 'R', '团长'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']]) {
+    stE35.cellPiece.set(c, P(s, r)); stE35.cellRevealed.set(c, true);
+  }
+  stE35.dead = [];
+  const used35 = {};
+  for (const p of stE35.cellPiece.values()) if (p) used35[p.side + '|' + p.rank] = (used35[p.side + '|' + p.rank] || 0) + 1;
+  for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) {
+    const left = n - (used35[s + '|' + r] || 0);
+    for (let i = 0; i < left; i++) stE35.dead.push([s, r]);
+  }
+  ok(ai35._gamePhase(stE35) === '残局', '①稀疏残局阶段 = 残局');
+
+  /* ② 工兵排雷 → 棋理「雷必须工兵挖」 */
+  const tDig35 = ai35.explainAction(
+    mk35([['3,2', 'R', '工兵'], ['4,3', 'B', '地雷'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 353),
+    'R', { kind: 'move', src: '3,2', dst: '4,3' });
+  ok(tDig35.principles.some(x => x.includes('工兵排雷')),
+     '②工兵挖明雷 →「' + join(tDig35) + '」');
+
+  /* ③ 炸弹猎大子 → 棋理「炸弹只换 ≥军长」 */
+  const tBomb35 = ai35.explainAction(
+    mk35([['2,7', 'R', '炸弹'], ['2,6', 'B', '司令'], ['0,1', 'B', '军旗'], ['4,11', 'R', '军旗']], 354),
+    'R', { kind: 'move', src: '2,7', dst: '2,6' });
+  ok(tBomb35.principles.some(x => x.includes('炸弹只换')),
+     '③炸弹碰明司令 →「' + join(tBomb35) + '」');
+
+  /* ④ 安全净赚吃子：师长吃连长、吃后无反吃 */
+  const tSafe35 = ai35.explainAction(
+    mk35([['2,7', 'R', '师长'], ['2,6', 'B', '连长'], ['0,1', 'B', '军旗'], ['4,11', 'R', '军旗']], 355),
+    'R', { kind: 'move', src: '2,7', dst: '2,6' });
+  ok(tSafe35.principles.some(x => x.includes('安全净赚吃子')),
+     '④安全净赚吃子 →「' + join(tSafe35) + '」');
+
+  /* ⑤ 抢营：营外进空营 (1,2)（边营，营内不放子）→「抢行营」 */
+  const tCamp35 = ai35.explainAction(
+    mk35([['1,1', 'R', '连长'], ['0,1', 'B', '军旗'], ['4,11', 'R', '军旗']], 356),
+    'R', { kind: 'move', src: '1,1', dst: '1,2' });
+  ok(tCamp35.principles.some(x => x.startsWith('抢行营')),
+     '⑤进空营 →「' + join(tCamp35) + '」');
+
+  /* ⑥ 暗子目标不泄漏真身：吃暗子只说「按期望计价」，棋理串不得出现任何军衔名 */
+  const stD35 = mk35([['2,7', 'R', '师长'], ['2,6', 'B', '司令'], ['0,1', 'B', '军旗'], ['4,11', 'R', '军旗']], 357);
+  stD35.cellRevealed.set('2,6', false);
+  const tDark35 = ai35.explainAction(stD35, 'R', { kind: 'move', src: '2,7', dst: '2,6' });
+  ok(tDark35.principles.some(x => x.includes('吃暗子')),
+     '⑥暗子目标 →「' + join(tDark35) + '」');
+  const RANKS35 = ['司令', '军长', '师长', '旅长', '团长', '营长', '连长', '排长', '工兵', '炸弹', '地雷', '军旗'];
+  ok(!tDark35.principles.some(x => RANKS35.some(r => x.includes(r))),
+     '⑥棋理串不泄漏暗子军衔（反偷看断言）');
+
+  /* ⑦ 集成：choose 后 lastChoice.teach 就位（阶段 + 至少一条棋理） */
+  const stC35 = mk35([['2,7', 'R', '师长'], ['2,6', 'B', '连长'], ['0,1', 'B', '军旗'], ['4,11', 'R', '军旗']], 358);
+  stC35.phase = 'PLAY'; stC35.currentSide = 'R';
+  ai35.choose(stC35);
+  ok(!!(ai35.lastChoice && ai35.lastChoice.teach && ai35.lastChoice.teach.phase),
+     '⑦choose 后 lastChoice.teach.phase 就位（'
+     + (ai35.lastChoice && ai35.lastChoice.teach ? ai35.lastChoice.teach.phase : 'null') + '）');
+  ok(ai35.lastChoice.teach.principles.length >= 1,
+     '⑦teach.principles 非空 →「' + join(ai35.lastChoice.teach) + '」');
+}
+
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');
 process.exit(fail ? 1 : 0);

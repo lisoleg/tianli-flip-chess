@@ -1117,6 +1117,10 @@ function reasonBlock(rc, side, isAdvice) {
   const head = rc.phase === 'SETUP' ? '定色期 · 期望最优' : ('搜索 ' + rc.depth + ' 层');
   let html = '<span class="rt' + (isAdvice ? ' rtadv' : '') + '">' + who + '</span> · ' + head + '<br>' +
              '选 <span class="rc">' + rc.desc + '</span> · <span class="rl">' + rc.label + '</span>：' + rc.detail;
+  /* 35 轮教练型输出：阶段 + 棋理归类 —— 玩家照着学的抓手（引擎 explainAction，只读公开信息） */
+  if (rc.teach && rc.teach.principles && rc.teach.principles.length) {
+    html += '<br><span class="rfacts">棋理（' + rc.teach.phase + '）：' + rc.teach.principles.join(' · ') + '</span>';
+  }
   // 定色期 alts 只有 {desc, gap}，对局期才有 label：统一兜底，避免显示 undefined
   const altDelta = x => x.label ? '·' + x.label
     : (x.gap !== undefined ? '(' + (x.gap >= 0 ? '+' : '') + x.gap + ')' : '');
