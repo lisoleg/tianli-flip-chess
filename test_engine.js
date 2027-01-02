@@ -844,7 +844,11 @@ TL.W.AB_TIME_MS = 1e9;
   put(0, 1, 'B', '排长');
   // 注(10-16)：必须给 R 留一个后备可动子。否则炸弹与司令双亡后 R 只剩不可动的军旗，
   //   legalActions 为空 → 引擎正确地判 R 负(-1e6)，会把"炸司令是好棋"这条断言掩盖成失败。
-  put(4, 2, 'R', '工兵');
+  // 注(38 轮)：原 (4,2) 落在 B 司令/排长的 2 步威胁圈内 → 38 轮新「威胁圈避险」导向
+  //   会正确地让它逃营，淹没本测试「炸司令优先级」的焦点。挪到司令圈（y1/y5/y6 横线
+  //   + x0/x4 纵线上半）与排长圈都覆盖不到的 (4,7)，且 B 工兵 (0,9) 与它同价值
+  //   不构成威胁配对——夹具噪声清除，焦点还原。
+  put(4, 7, 'R', '工兵');
   // 注(10-16 第二轮)：光给 R 一个后备可动子还不够 —— 蓝工兵能沿 x=0/y=1 铁路
   //   一步杀到 (4,2)（工兵可拐弯），换掉后 R 只剩不可动的军旗 → 无子可动判负。
   //   这个局面里"炸司令"客观上是**败着**，断言当然红。再给 R 放一个铁路够不到的
@@ -4157,6 +4161,77 @@ TL.W.AB_TIME_MS = 1e9;
   const best37 = aiJ37.choose(stJ37);
   ok(best37.kind === 'move' && best37.src === '1,7' && best37.dst === '0,6',
      '④军长斜吃师长仍排第一（eval 压缩与落袋计价不冲突）');
+}
+
+/* ─────────────── 第三十八轮：威胁圈避险（用户：「军长有被炸的风险，工兵也不安全，都应该考虑进营」）─────────────── */
+{
+  /* 干净副本：常量声明值断言（骨架把部分 W 拉满，直接断言 TL.W 永远红） */
+  delete require.cache[require.resolve('./tl_engine.js')];
+  const TL38 = require('./tl_engine.js');
+  ok(TL38.W.ROOT_THREAT_FLEE_BIAS === 190, '①ROOT_THREAT_FLEE_BIAS=190（威胁圈避险封顶）');
+  ok(TL38.W.ROOT_THREAT_ENTER_PEN === 140, '①ROOT_THREAT_ENTER_PEN=140（走进威胁圈罚）');
+
+  const lay38 = TL38.demoLayout();
+  const board38 = TL38.newState(lay38, 300).board;
+  /* 夹具：先铺暗子、后腾空（腾空记 dead 保编制守恒）——滑行通道必须真空 */
+  const mk38 = (rev, clear, seed) => {
+    const st = TL38.newState(lay38, 300);
+    st.phase = 'PLAY'; st.currentSide = 'B'; st.dead = [];
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    const used = {};
+    for (const [c, s, r] of rev) { st.cellPiece.set(c, TL38.P(s, r)); st.cellRevealed.set(c, true); }
+    for (const p of st.cellPiece.values()) if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL38.PIECE_SETUP) for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(TL38.P(s, r));
+    const rng = TL38.mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !board38.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    for (const c of clear) { const p = st.cellPiece.get(c); if (p && !st.cellRevealed.get(c)) st.dead.push([p.side, p.rank]); st.cellPiece.set(c, null); }
+    return st;
+  };
+  /* 场景：红炸弹 (3,6) 在 y6 横铁路，蓝军长 (0,5)——炸弹 2 步拐弯滑覆盖军长 */
+  const CLEAR38 = ['0,6', '1,6', '2,6', '4,6', '3,5'];
+  const st38 = mk38([['3,6', 'R', '炸弹'], ['0,5', 'B', '军长'], ['0,0', 'R', '军旗'], ['4,11', 'B', '军旗']], CLEAR38, 381);
+  const ai38 = new TL.HeuristicAI('B', TL38.mulberry32(382), 0);
+  const cov38 = ai38._threatCover(st38, 'B');
+
+  /* ② 威胁圈：拐弯 2 步滑覆盖（_recaptureRisk 只判同直线，38 轮补的就是这个） */
+  ok(cov38.has('0,5') && ai38._threatenedAt(st38, cov38, '0,5', TL38.P('B', '军长')),
+     '②炸弹 (3,6) 两步拐弯滑覆盖军长 (0,5)（圈大小 ' + cov38.size + '）');
+  ok(!ai38._threatenedAt(st38, cov38, '0,5', TL38.P('B', '排长')),
+     '②炸弹不威胁小子（排长在圈内也不算）');
+
+  /* ③ 避险加分按价值计价：军长进营 ≥ 排长进营（量纲不超调） */
+  const fleeMar = ai38._rootExtra(st38, 'B', { kind: 'move', src: '0,5', dst: '1,4' }, { hunger: null, probe: null, march: null });
+  const fleeEng = ai38._rootExtra(st38, 'B', { kind: 'move', src: '0,5', dst: '1,4' }, { hunger: null, probe: null, march: null });
+  const stEng38 = mk38([['3,6', 'R', '炸弹'], ['0,5', 'B', '工兵'], ['0,0', 'R', '军旗'], ['4,11', 'B', '军旗']], CLEAR38, 385);
+  const fleeEng2 = ai38._rootExtra(stEng38, 'B', { kind: 'move', src: '0,5', dst: '1,4' }, { hunger: null, probe: null, march: null });
+  ok(fleeMar > fleeEng2, '③军长避险分 ' + fleeMar.toFixed(1) + ' > 工兵避险分 ' + fleeEng2.toFixed(1) + '（按自身价值缩放）');
+  void fleeEng;
+
+  /* ④ 逆导向：安全大子走进威胁圈挨罚（司令躲炸弹同源棋理） */
+  const st38b = mk38([['3,6', 'R', '炸弹'], ['0,7', 'B', '军长'], ['0,0', 'R', '军旗'], ['4,11', 'B', '军旗']], CLEAR38, 383);
+  const cov38b = ai38._threatCover(st38b, 'B');
+  const enter38 = ai38._rootExtra(st38b, 'B', { kind: 'move', src: '0,7', dst: '0,6' }, { hunger: null, probe: null, march: null });
+  ok(enter38 <= -TL38.W.ROOT_THREAT_ENTER_PEN * 0.4 + 0.01,
+     '④军长从 (0,7) 走进威胁圈 (0,6) 挨罚 ' + enter38.toFixed(1) + ' ≤ −' + (TL38.W.ROOT_THREAT_ENTER_PEN * 0.4).toFixed(0));
+
+  /* ⑤ 反偷看：威胁源未翻出 → 不构成威胁（只读公开信息） */
+  const st38c = mk38([['3,6', 'R', '炸弹'], ['0,5', 'B', '军长'], ['0,0', 'R', '军旗'], ['4,11', 'B', '军旗']], CLEAR38, 384);
+  st38c.cellRevealed.set('3,6', false);
+  ok(!ai38._threatenedAt(st38c, ai38._threatCover(st38c, 'B'), '0,5', TL38.P('B', '军长')),
+     '⑤敌炸弹未翻出 → 军长不受威胁（暗子身份绝不读）');
+
+  /* ⑥ teach 归类：避险动作给棋理文案 */
+  const teach38 = ai38.explainAction(st38, 'B', { kind: 'move', src: '0,5', dst: '1,4' });
+  ok(teach38.principles.some(p => p.indexOf('受威胁') >= 0 && p.indexOf('进营避险') >= 0),
+     '⑥teach 含「受威胁 · 进营避险」→「' + teach38.principles[0] + '」');
+
+  /* ⑦ 用户场景端到端：受威胁军长的 choose 选中进营（翻子信息分不再压过避险） */
+  const best38 = ai38.choose(st38);
+  ok(best38.kind === 'move' && best38.src === '0,5' && TL38.isCamp(st38.board, best38.dst),
+     '⑦受威胁军长 choose 选中进营（实际 ' + JSON.stringify(best38) + '）');
 }
 
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');

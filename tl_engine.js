@@ -1422,6 +1422,13 @@ const W = {
   ROOT_BIG_IDLE_LEAVE_PEN: 70,  // 根层：大子离营走到空格且非营格的罚
   ROOT_CAPTURE_RECAP_K: 0.65,   // 根层：吃子后被反吃按子力损失计价系数
   ROOT_BIG_ESCAPE_BIAS: 40,     // 根层：大子正被敌明炸弹/大子瞄准，一步进空营避险
+  /* 38 轮（用户：「军长已经有被炸的风险，工兵也不安全，都应该考虑进营」）：
+   *   _recaptureRisk 只判一步/同直线远射——敌威胁源隔着行营拐弯（铁路滑 2 步）就漏账；
+   *   翻子有 _revealThreat 两步计价而走子没有，威胁圈里的避险动作被翻子信息分压过。
+   *   _threatCover 用公开信息（敌已明子 + 空格阻挡）算 2 步滑可达覆盖圈，
+   *   受威胁大子/工兵进空营 → FLEE 加分；从安全格走进威胁圈 → ENTER 罚。 */
+  ROOT_THREAT_FLEE_BIAS: 190,   // 根层：已明大子/工兵处于敌威胁圈 → 移入空行营避险
+  ROOT_THREAT_ENTER_PEN: 140,   // 根层：原本安全的已明大子/工兵走进敌威胁圈（司令躲炸弹同源棋理）
   ENG_RAIL_BONUS: 12,           // 动作：工兵上铁路机动（铁路网可拐弯，拆雷/扛旗更快）
   APPROACH_LAST_MINE_MUL: 4,    // 敌雷只剩 ≤1 颗（旗门将开）时工兵排雷推进梯度放大倍数
   /* ── 16 轮：残局收官根层引导（第十五轮遗留：工兵看得见敌雷却 400 步不挖）──
@@ -2645,6 +2652,22 @@ class HeuristicAI {
           && isCamp(st.board, a.dst) && !isCamp(st.board, a.src)) {
         if (this._recaptureRisk(st, a.src, side, atk) > 0) s += W.ROOT_BIG_ESCAPE_BIAS;
       }
+      /* 38 轮：威胁圈避险/逆导向（_recaptureRisk 只判一步/同直线，漏拐弯 2 步滑）。
+       *   受威胁（敌已明炸弹 2 步圈 / 更大子覆盖）→ 移入空行营加分；
+       *   原安全 → 走进威胁圈罚（司令躲炸弹炸不到的地方）。 */
+      if ((W.ROOT_THREAT_FLEE_BIAS || W.ROOT_THREAT_ENTER_PEN) && atk && !dfn
+          && st.cellRevealed.get(a.src) && matval(atk) > 0) {
+        const cov = this._threatCover(st, side);
+        const srcT = this._threatenedAt(st, cov, a.src, atk);
+        /* 避险/送头都按自身价值计价：军长躲弹 ≈ 封顶，工兵躲司令只是小加分，
+         *   绝不允许 1 分避险压过 630 歼敌（38 轮夹具实测教训）。 */
+        if (W.ROOT_THREAT_FLEE_BIAS && srcT && isCamp(st.board, a.dst) && !st.cellPiece.get(a.dst)) {
+          s += Math.min(W.ROOT_THREAT_FLEE_BIAS, matval(atk) * 0.5);
+        } else if (W.ROOT_THREAT_ENTER_PEN && !srcT && !isCamp(st.board, a.dst)
+                   && this._threatenedAt(st, cov, a.dst, atk)) {
+          s -= Math.min(W.ROOT_THREAT_ENTER_PEN, matval(atk) * 0.4);
+        }
+      }
       /* 33 轮：已明大子被敌明更大子/炸弹一步可吃 → 主动解围（拉开/换位/先手对掉），
        *   落点不再被同一威胁覆盖即加分（被动等死 = 用户怒点「不应该这么被动」） */
       if (W.ROOT_BIG_THREAT_BREAK_BIAS && atk && matval(atk) >= 700 && st.cellRevealed.get(a.src)
@@ -3579,6 +3602,17 @@ class HeuristicAI {
       ps.push('吃暗子（身份未知，按信念池期望计价）');
     } else if (atk) {
       const srcCamp = isCamp(st.board, a.src), dstCamp = isCamp(st.board, a.dst);
+      /* 38 轮：威胁圈棋理先讲——避险与躲炸弹压过普通占位话术 */
+      const cov38 = this._threatCover(st, side);
+      const srcT38 = this._threatenedAt(st, cov38, a.src, atk);
+      const dstT38 = !isCamp(st.board, a.dst) && this._threatenedAt(st, cov38, a.dst, atk);
+      if (srcT38 && dstCamp && !st.cellPiece.get(a.dst)) {
+        ps.push('受威胁 · 进营避险（行营里吃不着，炸弹/大子围过来先保命）');
+      } else if (srcT38 && !dstT38) {
+        ps.push('拉开威胁圈（脱离敌炸弹/大子射程再图后面）');
+      } else if (!srcT38 && dstT38) {
+        ps.push('把子送进敌威胁圈（已计价，通常不该走）');
+      }
       if (dstCamp && !srcCamp) {
         if (this._isCenterCamp(a.dst)) {
           const urg = this._campContested(st, a.dst, side);
@@ -4163,6 +4197,83 @@ class HeuristicAI {
    *   - 身份期望（信念池）：翻出我方大子=暴露、对方大子=靶子、对方雷=信息、
    *     我方工兵全灭时翻出工兵=排雷希望
    *   - 残局能翻尽量翻（暗子往往决定胜负）                    */
+  /* ── 38 轮：威胁圈（公开信息）────────────────────────────
+   * 敌已明可动子的攻击覆盖：一步邻接 ∪ 铁路直线滑 ∪ 滑一次转弯（2 步）。
+   * 滑行路径上的任何棋子（含暗子）都挡路——只读公开信息，不碰暗子身份。
+   * 覆盖值 Map<格, 威胁源子[]>；配对判定在 _threatenedAt（炸弹只威胁 ≥500 大子）。 */
+  _railSlideSet(st, from) {
+    if (!isRail(st.board, from)) return [];
+    const out = [];
+    const [fx, fy] = unK(from);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      let cx = fx, cy = fy;
+      for (;;) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || nx > 4 || ny < 0 || ny > 11) break;
+        const nb = st.board.rails.get(K(cx, cy));
+        const nk = K(nx, ny);
+        if (!nb || !nb.has(nk)) break;
+        out.push(nk);
+        if (st.cellPiece.get(nk)) break;     // 任何棋子（含暗子）挡住后续滑行
+        cx = nx; cy = ny;
+      }
+    }
+    return out;
+  }
+
+  _threatCover(st, side) {
+    if (this._covCache && this._covCache.st === st && this._covCache.side === side) return this._covCache.cov;
+    const opp = side === 'R' ? 'B' : 'R';
+    const cov = new Map();
+    const add = (pos, q) => {
+      let arr = cov.get(pos);
+      if (!arr) { arr = []; cov.set(pos, arr); }
+      arr.push(q);
+    };
+    for (const [c, q] of st.cellPiece) {
+      if (!q || q.side !== opp || !st.cellRevealed.get(c) || !isMovable(q)) continue;
+      for (const nb of st.board.roads.get(c) || []) add(nb, q);        // ① 一步邻接
+      const s1 = this._railSlideSet(st, c);
+      for (const m of s1) {
+        add(m, q);                                                     // ② 直线滑终点
+        if (!st.cellPiece.get(m)) {                                    // ③ 2 步：拐弯续滑
+          const [mx, my] = unK(m);
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            let cx = mx, cy = my;
+            for (;;) {
+              const nx = cx + dx, ny = cy + dy;
+              if (nx < 0 || nx > 4 || ny < 0 || ny > 11) break;
+              const nb2 = st.board.rails.get(K(cx, cy));
+              const nk2 = K(nx, ny);
+              if (!nb2 || !nb2.has(nk2)) break;
+              add(nk2, q);
+              if (st.cellPiece.get(nk2)) break;
+              cx = nx; cy = ny;
+            }
+          }
+        }
+      }
+    }
+    this._covCache = { st, side, cov };
+    return cov;
+  }
+
+  /* pos 上的 piece 是否处于敌威胁圈（行营免疫）。纯公开信息。 */
+  _threatenedAt(st, cov, pos, piece) {
+    if (isCamp(st.board, pos)) return false;
+    const srcs = cov.get(pos);
+    if (!srcs) return false;
+    /* 炸弹不参与威胁圈导向：它是进攻性消耗品——先手炸司令绝对优先，
+     *   被敌工兵对掉也不逃（逃=放弃战术）；反向「走进威胁圈」更是进攻本意。 */
+    if (isBomb(piece)) return false;
+    const myVal = pieceValue(piece);
+    for (const q of srcs) {
+      if (isBomb(q)) { if (matval(piece) >= 500 || isEngineer(piece)) return true; continue; }
+      if (pieceValue(q) > myVal) return true;   // 敌大子吃我（工兵 pieceValue 最低 → 任何敌可动子都覆盖）
+    }
+    return false;
+  }
+
   /* 某枚明子留在 pos 时，邻接的敌明可动子能否一步吃掉它（纯公开信息）。
    * 行营受保护 → 0；返回可能被反吃的最大真实子力。用于：进营避险、吃子反吃风险。 */
   _recaptureRisk(st, pos, side, piece) {
