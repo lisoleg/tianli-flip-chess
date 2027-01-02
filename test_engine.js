@@ -4364,5 +4364,220 @@ TL.W.AB_TIME_MS = 1e9;
      '⑩敌炸弹未翻出 ⇒ 威胁圈/悬子账均无反应（暗子身份绝不读）');
 }
 
+/* ═══════════════ 第 40 节：进营导向补漏（军长/工兵）+ 认输硬闸 ═══════════════ */
+{
+  delete require.cache[require.resolve('./tl_engine.js')];
+  const TL40 = require('./tl_engine.js');
+  const W40 = TL40.W;
+  const lay40 = TL40.demoLayout();
+  const board40 = TL40.newState(lay40, 300).board;
+  const mk40 = (rev, clear, seed, side) => {
+    const st = TL40.newState(lay40, 300);
+    st.phase = 'PLAY'; st.currentSide = side || 'B'; st.dead = [];
+    const used = {};
+    for (const [c, s, r] of rev) {
+      st.cellPiece.set(c, TL40.P(s, r)); st.cellRevealed.set(c, true);
+      used[s + '|' + r] = (used[s + '|' + r] || 0) + 1;
+    }
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL40.PIECE_SETUP)
+      for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(TL40.P(s, r));
+    const rng = TL40.mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !st.board.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    for (const c of (clear || [])) {
+      const p = st.cellPiece.get(c);
+      if (p && !st.cellRevealed.get(c)) {
+        st.dead.push([p.side, p.rank]);
+        st.cellPiece.set(c, null);
+      }
+    }
+    return st;
+  };
+  const F40 = [['0,0', 'R', '军旗'], ['4,11', 'B', '军旗']];
+  /* 腾出铁路滑行通道：炸弹(4,10) 威胁圈不会误挡，工兵靠营路线畅通 */
+  const CL40 = ['0,6', '1,6', '2,6', '3,6', '4,6', '0,5', '1,5', '2,5', '3,5', '4,5',
+                '4,9', '3,10', '4,7', '0,8', '1,8', '0,9', '1,9'];
+  const ai40 = new TL40.HeuristicAI('B', TL40.mulberry32(407), 0);
+  const ctx40 = { hunger: null, probe: null, march: null };
+
+  ok(W40.ROOT_BIG_BOMB_CAMP_BIAS === 110 && W40.ROOT_ENG_CAMP_SEEK === 32
+     && W40.RESIGN_MAX_ALIVE_POWER === 450,
+     '①40 轮常量单点定义：BOMB_CAMP_BIAS=110 / ENG_CAMP_SEEK=32 / RESIGN_MAX_ALIVE_POWER=450');
+
+  /* ② 复盘第 37 步：营外军长(0,7)、空营(1,7)、红明炸弹(4,10) 在场 → 进营导向到账 */
+  const stB40 = mk40([['0,7', 'B', '军长'], ['4,10', 'R', '炸弹'],
+                      ['2,3', 'B', '旅长'], ...F40], CL40, 408, 'B');
+  const enter40 = { kind: 'move', src: '0,7', dst: '1,7' };
+  ok(!ai40._threatenedAt(stB40, ai40._threatCover(stB40, 'B'), '0,7', TL40.P('B', '军长')),
+     '②前提：炸弹在附近但尚未落入 2 步威胁圈（FLEE 不触发）');
+  const eOn40 = ai40._rootExtra(stB40, 'B', enter40, ctx40);
+  const kBig40 = W40.ROOT_BIG_BOMB_CAMP_BIAS; W40.ROOT_BIG_BOMB_CAMP_BIAS = 0;
+  const eOff40 = ai40._rootExtra(stB40, 'B', enter40, ctx40);
+  W40.ROOT_BIG_BOMB_CAMP_BIAS = kBig40;
+  ok(eOn40 - eOff40 > 100,
+     '②明炸弹附近军长一步进空营 +' + (eOn40 - eOff40).toFixed(1) + '（压过翻子信息分）');
+  const tch40 = ai40.explainAction(stB40, 'B', enter40);
+  ok(tch40.principles.some(p => p.indexOf('明炸弹压境') >= 0),
+     '②teach 归类「明炸弹压境 · 大子抢先入营」→「' + tch40.principles.join(' / ') + '」');
+
+  /* ③ 与 FLEE 排他：军长已落在炸弹一步威胁圈内，不重复给 BOMB_CAMP_BIAS */
+  const stF40 = mk40([['0,5', 'B', '军长'], ['0,6', 'R', '炸弹'], ...F40], CL40, 409, 'B');
+  ok(ai40._threatenedAt(stF40, ai40._threatCover(stF40, 'B'), '0,5', TL40.P('B', '军长')),
+     '③前提：军长已落炸弹一步圈（FLEE 生效）');
+  const flee40 = { kind: 'move', src: '0,5', dst: '1,4' };
+  const fOn40 = ai40._rootExtra(stF40, 'B', flee40, ctx40);
+  W40.ROOT_BIG_BOMB_CAMP_BIAS = 0;
+  const fOff40 = ai40._rootExtra(stF40, 'B', flee40, ctx40);
+  W40.ROOT_BIG_BOMB_CAMP_BIAS = kBig40;
+  ok(Math.abs(fOn40 - fOff40) < 0.01, '③FLEE 与进营导向排他（不重复计价）');
+
+  /* ④ 复盘第 33 步：红工兵(0,7) 被蓝军长(1,7) 贴营，一步入不了营也要向空营靠拢 */
+  const aiR40 = new TL40.HeuristicAI('R', TL40.mulberry32(410), 0);
+  const stE40 = mk40([['0,7', 'R', '工兵'], ['1,7', 'B', '军长'], ...F40], CL40, 411, 'R');
+  const approach40 = { kind: 'move', src: '0,7', dst: '0,8' };
+  const h40 = aiR40._bfsFromIdxMulti(stE40, [...stE40.board.campCells].filter(c => !stE40.cellPiece.get(c)), true);
+  ok(aiR40._bfsGet(h40, '0,8') < aiR40._bfsGet(h40, '0,7'),
+     '④前提：(0,8) 比 (0,7) 更接近最近空行营（一步入不了营但有靠拢梯度）');
+  const egOn40 = aiR40._rootExtra(stE40, 'R', approach40, ctx40);
+  const kEng40 = W40.ROOT_ENG_CAMP_SEEK; W40.ROOT_ENG_CAMP_SEEK = 0;
+  const egOff40 = aiR40._rootExtra(stE40, 'R', approach40, ctx40);
+  W40.ROOT_ENG_CAMP_SEEK = kEng40;
+  ok(egOn40 - egOff40 > 30,
+     '④工兵暴露向空营靠拢 +' + (egOn40 - egOff40).toFixed(1) + '（入不了营也逃）');
+  const tchE40 = aiR40.explainAction(stE40, 'R', approach40);
+  ok(tchE40.principles.some(p => p.indexOf('工兵暴露') >= 0),
+     '④teach 归类「工兵暴露 · 向行营靠拢」→「' + tchE40.principles.join(' / ') + '」');
+
+  /* ⑤ 反偷看：敌炸弹未翻出 ⇒ 军长不拿明炸弹进营导向 */
+  const stH40 = mk40([['0,7', 'B', '军长'], ['4,10', 'R', '炸弹'], ...F40], CL40, 412, 'B');
+  stH40.cellRevealed.set('4,10', false);
+  const hOn40 = ai40._rootExtra(stH40, 'B', enter40, ctx40);
+  W40.ROOT_BIG_BOMB_CAMP_BIAS = 0;
+  const hOff40 = ai40._rootExtra(stH40, 'B', enter40, ctx40);
+  W40.ROOT_BIG_BOMB_CAMP_BIAS = kBig40;
+  ok(Math.abs(hOn40 - hOff40) < 0.01, '⑤敌炸弹未翻出 ⇒ 无明炸弹进营导向（不读暗子真身）');
+
+  /* ⑥ 复盘第 99 步：还有已明大子（司令/军长）⇒ 即便 eval 深负也绝不认输 */
+  const stRes40 = mk40([['0,11', 'R', '排长'], ['0,10', 'R', '团长'],
+                        ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], null, 413, 'R');
+  const dead40 = ['司令', '军长', '师长', '师长', '旅长', '旅长', '团长', '炸弹', '工兵', '工兵'];
+  for (const rk of dead40) {
+    const hit = [...stRes40.cellPiece].find(([c, p]) => p && p.side === 'R' && p.rank === rk
+      && !stRes40.cellRevealed.get(c));
+    if (hit) { stRes40.cellPiece.set(hit[0], null); stRes40.dead.push(['R', rk]); }
+  }
+  stRes40.history = new Array(80).fill({});
+  const aiRes40 = new TL40.HeuristicAI('R', TL40.mulberry32(414), 0);
+  /* 临时下调 eval 门槛到 -130：让「换司令后」也过 eval 线，真测战力闸而非被 eval 放行 */
+  const margin40 = W40.RESIGN_EVAL_MARGIN; W40.RESIGN_EVAL_MARGIN = 130;
+  const evalWeak40 = aiRes40._evaluate(stRes40, false);
+  ok(evalWeak40 <= -W40.RESIGN_EVAL_MARGIN && aiRes40.aiResignCheck(stRes40, 'R') === true,
+     '⑥弱子 baseline：eval ' + evalWeak40.toFixed(1) + ' ≤ -130 且无大子 ⇒ 认输');
+  /* 把已明排长换成已明司令（仍有反扑本钱） */
+  stRes40.cellPiece.set('0,11', TL40.P('R', '司令'));
+  const evalBig40 = aiRes40._evaluate(stRes40, false);
+  const resignBig40 = aiRes40.aiResignCheck(stRes40, 'R');
+  W40.RESIGN_EVAL_MARGIN = margin40;
+  ok(evalBig40 <= -130 && resignBig40 === false,
+     '⑥还有已明司令（eval ' + evalBig40.toFixed(1) + ' 仍深负）⇒ 战力闸拦住，绝不认输');
+}
+
+/* ── 第 41 节：可延后吃子折现 + 暴露工兵进营保钥匙（用户复盘第 22 步） ── */
+{
+  const TL41 = require('./tl_engine.js');
+  const W41 = TL41.W;
+  const lay41 = TL41.demoLayout();
+  const board41 = TL41.newState(lay41, 300).board;
+  const mk41 = (rev, clear, seed, side) => {
+    const st = TL41.newState(lay41, 300);
+    st.phase = 'PLAY'; st.currentSide = side || 'B'; st.dead = [];
+    const used = {};
+    for (const [c, s, r] of rev) {
+      st.cellPiece.set(c, TL41.P(s, r)); st.cellRevealed.set(c, true);
+      used[s + '|' + r] = (used[s + '|' + r] || 0) + 1;
+    }
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL41.PIECE_SETUP)
+      for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(TL41.P(s, r));
+    const rng = TL41.mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !board41.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    for (const c of (clear || [])) {
+      const p = st.cellPiece.get(c);
+      if (p && !st.cellRevealed.get(c)) { st.dead.push([p.side, p.rank]); st.cellPiece.set(c, null); }
+    }
+    return st;
+  };
+  const ctx41 = { hunger: null, probe: null, march: null };
+  /* 截图复盘第 22 步还原（0-based；游戏内展示 y 为 1-based） */
+  const REV41 = [
+    ['2,3', 'B', '炸弹'], ['1,4', 'B', '司令'], ['3,4', 'R', '军长'],
+    ['0,5', 'B', '排长'], ['1,5', 'R', '工兵'],
+    ['2,6', 'R', '地雷'], ['1,7', 'B', '团长'],
+    ['1,8', 'B', '工兵'], ['2,8', 'R', '工兵'], ['3,8', 'R', '地雷'],
+    ['0,0', 'R', '军旗'], ['4,11', 'B', '军旗'],
+  ];
+  const CL41 = ['1,6', '2,5', '0,8', '0,9', '1,9', '2,9', '3,9', '0,4', '4,8'];
+  const actEat41 = { kind: 'move', src: '0,5', dst: '1,5' };
+  const actCamp41 = { kind: 'move', src: '1,8', dst: '1,9' };
+  const ai41 = new TL41.HeuristicAI('B', TL41.mulberry32(412), 0);
+
+  /* ① 常量单点声明（干净副本） */
+  delete require.cache[require.resolve('./tl_engine.js')];
+  const W41c = require('./tl_engine.js').W;
+  ok(W41c.ROOT_ENG_CAMP_SAVE === 180 && W41c.ROOT_DELAYED_LOOT_K === 0.45,
+     '①工兵进营保钥匙 180 / 可延后折现 0.45 常量单点生效');
+
+  /* ② 端到端：蓝工兵(1,8) 进空营(1,9) 优先于排长吃逃不掉的红工兵 */
+  const st41 = mk41(REV41, CL41, 411, 'B');
+  ok(TL41.legalActions(st41, 'B').some(a => a.kind === 'move' && a.src === '0,5' && a.dst === '1,5')
+     && TL41.legalActions(st41, 'B').some(a => a.kind === 'move' && a.src === '1,8' && a.dst === '1,9'),
+     '②两候选动作均合法（先 legal_actions 断言）');
+  const eEat41 = ai41._rootExtra(st41, 'B', actEat41, ctx41);
+  const eCamp41 = ai41._rootExtra(st41, 'B', actCamp41, ctx41);
+  const best41 = ai41.choose(st41);
+  ok(eCamp41 > eEat41 && best41.src === '1,8' && best41.dst === '1,9',
+     '②蓝工兵进营 extra ' + eCamp41.toFixed(1) + ' > 吃逃不掉工兵 ' + eEat41.toFixed(1)
+     + ' ⇒ choose 真选进营');
+  const tch41 = ai41.lastChoice.teach;
+  ok(tch41.principles.some(p => p.indexOf('保住排雷钥匙') >= 0)
+     && tch41.principles.some(p => p.indexOf('可延后吃子') >= 0),
+     '②teach 同时讲「保住排雷钥匙」与「可延后吃子」→「' + tch41.principles.join(' / ') + '」');
+
+  /* ③ 折现只作用于逃不掉的目标：有安全空格可逃时不折现 */
+  ok(ai41._trappedTarget(st41, 'B', '1,5', TL41.P('R', '工兵')) === true,
+     '③红工兵(1,5) 无安全空格退路 ⇒ 判为逃不掉');
+  const stFree41 = mk41([['2,5', 'B', '连长'], ['2,6', 'R', '工兵'],
+                         ['0,0', 'R', '军旗'], ['4,11', 'B', '军旗']], null, 396, 'B');
+  ok(ai41._trappedTarget(stFree41, 'B', '2,6', TL41.P('R', '工兵')) === false,
+     '③有铁路安全退路 ⇒ 不折现（39 轮安全吃工兵不受影响）');
+
+  /* ④ 开关对照：折现与进营保钥匙各自真实贡献 */
+  const kDel41 = W41.ROOT_DELAYED_LOOT_K; W41.ROOT_DELAYED_LOOT_K = 1;
+  const eEatOff41 = ai41._rootExtra(st41, 'B', actEat41, ctx41);
+  W41.ROOT_DELAYED_LOOT_K = kDel41;
+  ok(eEatOff41 - eEat41 > 100,
+     '④折现开关：吃逃不掉工兵 ' + eEatOff41.toFixed(1) + ' → ' + eEat41.toFixed(1) + '（降 >100）');
+  const kSave41 = W41.ROOT_ENG_CAMP_SAVE; W41.ROOT_ENG_CAMP_SAVE = 0;
+  const eCampOff41 = ai41._rootExtra(st41, 'B', actCamp41, ctx41);
+  W41.ROOT_ENG_CAMP_SAVE = kSave41;
+  ok(eCamp41 - eCampOff41 > 150,
+     '④保钥匙开关：工兵进营 ' + eCampOff41.toFixed(1) + ' → ' + eCamp41.toFixed(1) + '（升 >150）');
+
+  /* ⑤ 反偷看：目标未翻出时不可判「逃不掉」，落袋分不折现 */
+  const stHid41 = mk41(REV41, CL41, 411, 'B');
+  stHid41.cellRevealed.set('1,5', false);
+  const eHid41 = ai41._rootExtra(stHid41, 'B', actEat41, ctx41);
+  W41.ROOT_DELAYED_LOOT_K = 0;
+  const eHidNoDel41 = ai41._rootExtra(stHid41, 'B', actEat41, ctx41);
+  W41.ROOT_DELAYED_LOOT_K = kDel41;
+  ok(!ai41._trappedTarget(stHid41, 'B', '1,5', TL41.P('R', '工兵'))
+     && Math.abs(eHid41 - eHidNoDel41) < 0.01,
+     '⑤暗子身份绝不读：未翻开的落点不折现');
+}
+
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');
 process.exit(fail ? 1 : 0);
