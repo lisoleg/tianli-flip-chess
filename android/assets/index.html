@@ -2425,6 +2425,30 @@ const W = {
   WIN_STRUCT_STEP: 60,   //    还要隔着几颗雷才够得到旗门，每颗扣一点（偏好快的转换）
   FLAG_RUSH: 220,        // ② 旗门已开 + 敌旗已明时，明工兵逼近敌旗每近一步
   MINE_MONOPOLY: 120,    // ③ 排雷垄断：对手再也不可能有工兵 × 还挡着他的我方雷数
+  /* ── 42 轮：集中式动作特征权重表（教练型可解释策略）────────────────────
+   *   12 维公开信息特征，每维归一化到约 [-1,1]，权重单位统一为「分」，
+   *   由离线决策级标定产生（_fit_feat.js），在线只做一次线性点积，零额外搜索开销。
+   *   FEAT_ON=0 时特征分不参与决策（42 轮行为等价收敛；43 轮标定后置 1）。 */
+  FEAT_ON: 0,
+  FEAT_SHOW: 1,          // 教练面板按标定权重展示 Top-3 特征贡献（不改变决策）
+  FEAT_REPLACE: 0,       // 1=特征分取代旧根层偏置；0=叠加（标定/对拍开关）
+  /* 44 轮：残局多世界采样 —— 暗格 ≤10 时信息接近全明，单副抽样世界容易系统性
+   *   赌错暗子身份；按公开信念池抽 N 副一致世界分别搜再聚合，节点预算按份摊分。 */
+  END_MULTIWORLD_DARK: 10,
+  END_MULTIWORLD_N: 3,
+    /* 43 轮离线决策级标定（_fit_feat.js 4 局 3390 样本，留出集 R²=0.62）：
+     *   对 40 轮手工根层偏置的 12 维线性压缩，单位=分×100；仅用于教练讲解，
+     *   FEAT_ON=0 ⇒ 不参与决策，避免线性近似损失 38% 非线性信息。 */
+    FEAT: {
+    loot: 3, recap: 3, engKey: 0, camp: 2,
+    threat: 1, bomb: 1, flag: 1, info: 0,
+    tempo: 0, predict: 0, belief: 1, opening: 0,
+  },
+};
+const FEAT_CN = {
+  loot: '落袋', recap: '反吃风险', engKey: '工兵钥匙', camp: '营位',
+  threat: '威胁圈', bomb: '炸弹纪律', flag: '旗门推进', info: '信息',
+  tempo: '节奏', predict: '对手反击', belief: '暗子期望', opening: '阶段',
 };
 
 /* 营价值系数：开局/中盘（暗子多）全力抢营；残局（盘面已明）营无意义，求战。
@@ -2492,6 +2516,7 @@ class HeuristicAI {
     this._ivSt = null;
     this._world = null;
     this._predCache = null;
+    this._nodeCap = null; this._qnodeCap = null;
     const side = st.currentSide;
     const acts = legalActions(st, side);
     if (!acts.length) return null;
@@ -2528,7 +2553,11 @@ class HeuristicAI {
      *   若改成"每层重抽"，第 2 层的 PV 到了第 3 层是在另一个世界上被重估的 ——
      *   名次可以整体翻转，迭代深化的意义就没了（第十二轮"分数不可比"的同款错误）。
      *   跨步之间自然会换世界，那就是我们要的"多世界再采样"。 */
-    const NW = Math.max(1, W.ROOT_WORLDS | 0);
+    const NW = (dark > 0 && dark <= W.END_MULTIWORLD_DARK)
+      ? Math.max(1, W.END_MULTIWORLD_N | 0) : Math.max(1, W.ROOT_WORLDS | 0);
+    /* 多世界按份摊分节点预算，总搜索量不随世界数膨胀 */
+    this._nodeCap = NW > 1 ? Math.max(80, Math.round(W.AB_NODE_CAP / NW)) : null;
+    this._qnodeCap = NW > 1 ? Math.max(40, Math.round(W.QS_NODE_CAP / NW)) : null;
     let base = st;                                         // 搜索基态（含一致世界）
     this._world = this._makeWorld(st);
     if (this._world) base = this._applyWorld(st, this._world);   // NW>1 时候选生成也用一致世界
@@ -3133,6 +3162,180 @@ class HeuristicAI {
     return { ev, why };
   }
 
+  /* ── 42 轮：12 维集中式动作特征（纯公开信息，归一化到约 [-1,1]）──────────
+   *   把 40 轮散落在 _rootExtra 的手工棋理按语义归并，供离线决策级标定统一调权，
+   *   并让教练面板能直接报出每个动作的特征贡献 Top-3。 */
+  _actionFeatures(st, side, a, ctx) {
+    const cl = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+    const F = { loot: 0, recap: 0, engKey: 0, camp: 0, threat: 0, bomb: 0,
+                flag: 0, info: 0, tempo: 0, predict: 0, belief: 0, opening: 0 };
+    const cf = campFactor(st);
+    const phase = this._gamePhase(st);
+    F.opening = phase === '开局' ? 1 : (phase === '残局' ? -1 : 0);
+    const atk = a.kind === 'move' ? st.cellPiece.get(a.src) : null;
+    const dfn = a.kind === 'move' ? st.cellPiece.get(a.dst) : null;
+    const revDst = !!(dfn && st.cellRevealed.get(a.dst));
+    const enemy = dfn && revDst && dfn.side !== side;
+    const visibleBomb = this._bombRisk(st, side);
+
+    if (a.kind === 'reveal') {
+      const probe = ctx.probe || 0;
+      F.info += cl(probe / 100, -1, 1);
+      if (W.ROOT_BIG_EXPOSED_BOMB_PEN && visibleBomb.hidden > 0
+          && this._exposedBigAdjacent(st, a.target, side)) F.info -= 0.8;
+      if (W.ROOT_REVEAL_DANGER_K) {
+        F.info -= cl(this._revealThreat(st, a.target, side)
+                     * W.REVEAL_THREAT_K / 200, 0, 1);
+      }
+      for (const nb of st.board.roads.get(a.target) || []) {
+        const q = st.cellPiece.get(nb);
+        if (!q || q.side === side || !st.cellRevealed.get(nb) || !isMovable(q)) continue;
+        if (isEngineer(q)) F.info += this._escapeCount(st, nb, q) <= 1 ? 0.6 : 0.4;
+        else if (isBomb(q)) F.info += 0.6;
+      }
+      if (W.ROOT_REVEAL_EMPTY_CAMP_PEN || W.ROOT_REVEAL_OCC_CAMP_PEN) {
+        const cr = this._campAdjacencyRisk(st, a.target, side);
+        const pb = this._pool(st), totCR = pb.nR + pb.nB || 1;
+        const pOpp = (side === 'R' ? pb.nB : pb.nR) / totCR;
+        F.camp -= cl((W.ROOT_REVEAL_EMPTY_CAMP_PEN * cr.empty * pOpp
+                      + W.ROOT_REVEAL_OCC_CAMP_PEN * cr.occ) / 100, 0, 1);
+      }
+    } else {
+      if (ctx.hunger > 0 && dfn && dfn.side !== side) F.tempo += 1;
+      const rk = a.src + '>' + a.dst;
+      if (this._recent.includes(rk)) F.tempo -= 1;
+      if (this._recent.slice(-2).includes(a.dst + '>' + a.src)) F.tempo -= 1;
+    }
+
+    if (a.kind === 'move' && atk) {
+      const bombTrade = isBomb(atk) && enemy && !isMine(dfn) && !isFlag(dfn);
+      const survives = enemy ? combat(atk, dfn) === 'A' : false;
+      const risk = (enemy && !bombTrade && survives)
+        ? this._recaptureRisk(st, a.dst, side, atk) : 0;
+      const trapped = enemy && this._trappedTarget(st, side, a.dst, dfn);
+      const lootK = trapped ? W.ROOT_DELAYED_LOOT_K : 1;
+      const srcRisk = this._recaptureRisk(st, a.src, side, atk);
+      const dstRisk = this._recaptureRisk(st, a.dst, side, atk);
+      const cov = this._threatCover(st, side);
+      const srcT = this._threatenedAt(st, cov, a.src, atk);
+      const dstT = !isCamp(st.board, a.dst) && this._threatenedAt(st, cov, a.dst, atk);
+      const srcCamp = isCamp(st.board, a.src), dstCamp = isCamp(st.board, a.dst);
+      const leavingCenter = !!(this._isCenterCamp(a.src) && !this._isCenterCamp(a.dst));
+      const centerOK = leavingCenter
+        && this._centerExitAllowed(st, a, atk, dfn, side);
+      const dstEmpty = !dfn;
+
+      /* ① 落袋：安全净赚吃子按对方损失价值归一化 */
+      if (enemy && !bombTrade && survives && !isMine(dfn) && !isFlag(dfn) && risk === 0) {
+        const gain = this._scoreCombat(st, atk, dfn, side, a.src, a.dst);
+        const dv = isEngineer(dfn) ? Math.max(matval(dfn), W.ENG_STRATEGIC_VALUE) : matval(dfn);
+        const v = Math.min(Math.max(gain, W.ROOT_EAT_LOOT_K * dv), W.ROOT_EAT_LOOT_CAP);
+        F.loot += cl(v / W.ROOT_EAT_LOOT_CAP, 0, 1) * lootK;
+      }
+      /* ② 反吃/送头：按最大可能子力损失归一化（行营免疫） */
+      if (!dstCamp && (risk > 0 || (dstEmpty && dstRisk > 0))) {
+        F.recap -= cl(Math.max(risk, dstRisk) / 700, 0, 1);
+      }
+      /* ③ 工兵钥匙 */
+      if (isEngineer(atk)) {
+        if (dstEmpty && dstCamp && !srcCamp && srcRisk > 0) F.engKey += 1;
+        else if (dstEmpty && !srcCamp && !this._nearEnemyMine(st, a.src, side)
+                 && (visibleBomb.visible > 0 || this._enemyBigThreat(st, side))) {
+          const ec = [...st.board.campCells].filter(c => !st.cellPiece.get(c));
+          const h = ec.length ? this._bfsFromIdxMulti(st, ec, true) : null;
+          const d0 = h ? this._bfsGet(h, a.src) : undefined;
+          const d1 = h ? this._bfsGet(h, a.dst) : undefined;
+          if (d0 !== undefined && d1 !== undefined && d1 < d0) F.engKey += 0.5;
+        }
+        if (enemy && isEngineer(dfn) && risk === 0) F.engKey += 0.6;
+        if (enemy && isMine(dfn) && !isCamp(st.board, a.dst)
+            && srcRisk > 0 && !this._engBackupSafe(st, side, a.src)) F.engKey -= 0.8;
+        if (srcCamp && !dstCamp && !dfn && this._nearEnemyMine(st, a.src, side)
+            && !this._nearEnemyMine(st, a.dst, side)) F.engKey -= 0.5;
+      }
+      /* ④ 营位控制 */
+      if (dstEmpty && dstCamp && !srcCamp && (!leavingCenter || centerOK)) {
+        F.camp += cf;
+        if (this._isCenterCamp(a.dst)) {
+          const urg = this._campContested(st, a.dst, side);
+          F.camp += urg === 1 ? 0.5 : (urg === 2 ? 0.25 : -0.3);
+        }
+      }
+      if (leavingCenter && !centerOK) F.camp -= cf;
+      if (srcCamp && !dstCamp && !this._campHandoff(st, a.src, side, atk)) {
+        const hold = this._campHoldCount(st, side);
+        const dfnEng = enemy && isEngineer(dfn);
+        if (hold > 0 && hold < W.CAMP_MIN_HOLD_TARGET && !dfnEng
+            && this._campWillBeStolen(st, a.src, side)) F.camp -= 1;
+        if (!dfn && (!leavingCenter || centerOK)) {
+          const ap = isEngineer(atk) ? this._approachBonus(st, a.src, a.dst, side) : 0;
+          const hunt = isBomb(atk) ? this._bombHuntBonus(st, a.src, a.dst, side) : 0;
+          const hap = this._huntApproach(st, a.src, a.dst, atk, side);
+          const myCleared = side === 'R' ? st.blueMinesCleared : st.redMinesCleared;
+          const flagPull = myCleared === 3
+            && this._flagApproach(st, a.dst, side) > this._flagApproach(st, a.src, side);
+          if (!(ap > 0) && !(hunt > 0) && !(hap > 0) && !flagPull
+              && !(this._mineDefense(st, a.src, a.dst, atk, side) > 0)
+              && !(this._campUpgradeStep(st, a, atk, side) > 0)) {
+            const sortie = W.ROOT_MARSHAL_SORTIE && visibleBomb.hidden === 0
+              && matval(atk) >= 700 && st.cellRevealed.get(a.src)
+              && this._marshalSortie(st, a, side);
+            if (!sortie) F.camp -= matval(atk) >= 500 ? 0.6 : 0.4;
+          }
+        }
+      }
+      if (srcCamp && dstCamp && this._campHandoff(st, a.src, side, atk)) F.camp += 0.3;
+      /* ⑤ 威胁圈 */
+      if (st.cellRevealed.get(a.src) && matval(atk) > 0 && dstEmpty) {
+        if (srcT && dstCamp && !isEngineer(atk)) F.threat += 1;
+        else if (!srcT && !dstCamp && dstT) F.threat -= 1;
+        if (matval(atk) >= 700 && srcRisk > 0 && dstRisk === 0) F.threat += 0.7;
+        if (matval(atk) >= 700 && visibleBomb.visible > 0 && !srcCamp
+            && dstCamp && !srcT) F.threat += 0.6;
+      }
+      /* ⑥ 炸弹纪律 */
+      if (isBomb(atk) || (enemy && isBomb(dfn))) {
+        if (enemy && isBomb(dfn) && !isBomb(atk) && !isEngineer(atk)
+            && matval(atk) < matval(dfn)) F.bomb += 0.8;
+        if (bombTrade && matval(dfn) >= 700) F.bomb += 1;
+        if (isBomb(atk) && enemy && !isBomb(dfn) && !isMine(dfn) && !isFlag(dfn)
+            && matval(dfn) < 500) F.bomb -= 1;
+        if (isBomb(atk) && enemy && isMine(dfn)
+            && (side === 'R' ? st.blueMinesCleared : st.redMinesCleared) + 1 < 3
+            && this._hasClearance(st, side) && this._enemyBigThreat(st, side)) F.bomb -= 1;
+        if (isBomb(atk) && dstEmpty && dstCamp && st.cellRevealed.get(a.src)
+            && srcRisk > 0) F.bomb += 0.5;
+      }
+      /* ⑦ 旗门/排雷推进 */
+      if (isEngineer(atk) && ctx.march && dstEmpty) {
+        const d0 = ctx.march.dist[a.src], d1 = ctx.march.dist[a.dst];
+        if (d1 !== undefined && (d0 === undefined || d1 < d0)) F.flag += 0.6;
+      }
+      const myCleared = side === 'R' ? st.blueMinesCleared : st.redMinesCleared;
+      if (myCleared === 3 && this._flagApproach(st, a.dst, side)
+          > this._flagApproach(st, a.src, side)) F.flag += 0.8;
+      if (W.ROOT_MARSHAL_SORTIE && st.cellRevealed.get(a.src)
+          && matval(atk) >= 700 && this._marshalSortie(st, a, side)) {
+        F.flag += visibleBomb.hidden === 0 ? (visibleBomb.wiped ? 1 : 0.6) : 0.3;
+      }
+    }
+    F.predict = W.ROOT_PREDICT_PEN_K
+      ? -cl(this._predictPenalty(st, side, a) / 300, 0, 1) : 0;
+    F.belief = W.ROOT_BELIEF_PLAN_K
+      ? cl(this._beliefPlan(st, side, a, this._belief(st)).ev
+           * W.ROOT_BELIEF_PLAN_K / 100, -1, 1) : 0;
+    return F;
+  }
+
+  /* 特征分 = 集中权重表 × 12 维特征（FEAT_ON=0 时零开销、零行为变化） */
+  _featureScore(st, side, a, ctx) {
+    if (!W.FEAT_ON) return 0;
+    const F = this._actionFeatures(st, side, a, ctx);
+    let s = 0;
+    for (const k in W.FEAT) s += (W.FEAT[k] || 0) * (F[k] || 0);
+    return s;
+  }
+
   /* 根层与搜索无关的偏置总和（19 轮从 _rootRank 拆出：PVS 必须在搜索之前知道阈值偏移）。
    *   ⚠ 所有项只读公开信息、只依赖 st/a 与即时分 inst，与搜索值无关 —— 别在这里依赖 s。 */
   _rootExtra(st, side, a, ctx) {
@@ -3472,6 +3675,12 @@ class HeuristicAI {
     if (W.ROOT_PREDICT_PEN_K) s -= this._predictPenalty(st, side, a);
     /* 23 轮：暗子概率分布直接并入下一步规划（不单列，真改候选分） */
     if (W.ROOT_BELIEF_PLAN_K) s += this._beliefPlan(st, side, a, this._belief(st)).ev * W.ROOT_BELIEF_PLAN_K;
+    /* 42 轮：集中式特征分（FEAT_ON=0 时严格 0；FEAT_REPLACE=1 取代旧偏置） */
+    if (W.FEAT_ON) {
+      const fs = this._featureScore(st, side, a, ctx);
+      if (W.FEAT_REPLACE) return fs;
+      s += fs;
+    }
     return s;
   }
 
@@ -3489,7 +3698,7 @@ class HeuristicAI {
    *    （否则浅层搜索会误判"贪吃一手看起来赚、下一手立刻被反吃"）。
    *    站立着法(stand-pat)允许：轮到谁走，谁可选择不吃。── */
   _quiesce(st, alpha, beta, q) {
-    if (++this._qnodes > W.QS_NODE_CAP ||
+    if (++this._qnodes > (this._qnodeCap || W.QS_NODE_CAP) ||
         ((this._qnodes & 15) === 0 && Date.now() > this._deadline)) {
       return this._evaluate(st, false);             // 独立预算耗尽 → 静态评估（不注入，避免 _evaluate 慢）
     }
@@ -3529,7 +3738,7 @@ class HeuristicAI {
 
   /* ── α-β 内部节点（极小极大 + 剪枝）── */
   _ab(st, depth, alpha, beta) {
-    if (++this._nodes > W.AB_NODE_CAP ||
+    if (++this._nodes > (this._nodeCap || W.AB_NODE_CAP) ||
         ((this._nodes & 15) === 0 && Date.now() > this._deadline)) {
       /* 11-03 第十三轮：**必须标记这一层已经废了**。
        * 旧实现只 return 静态评估，外层拿到的分值一半是真搜出来的、一半是
@@ -4454,6 +4663,17 @@ class HeuristicAI {
       if (W.ROOT_DELAYED_LOOT_K < 1 && (!dfn || dfn.side === side)
           && this._hasTrappedTarget(st, side)) {
         ps.push('可延后吃子（目标已封死跑不掉，下一步吃来得及，先保工兵/抢要点）');
+      }
+    }
+    if (W.FEAT_SHOW) {
+      const F = this._actionFeatures(st, side, a, { hunger: 0, probe: 0, march: null });
+      const top = Object.keys(W.FEAT)
+        .map(k => ({ k, v: (W.FEAT[k] || 0) * (F[k] || 0) }))
+        .filter(x => Math.abs(x.v) > 0.5)
+        .sort((x, y) => Math.abs(y.v) - Math.abs(x.v)).slice(0, 3);
+      if (top.length) {
+        ps.push('特征贡献（分）：' + top.map(x =>
+          FEAT_CN[x.k] + (x.v > 0 ? '+' : '') + (x.v * 100).toFixed(0)).join(' / '));
       }
     }
     return { phase, principles: ps };

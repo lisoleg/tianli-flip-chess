@@ -4579,5 +4579,159 @@ TL.W.AB_TIME_MS = 1e9;
      '⑤暗子身份绝不读：未翻开的落点不折现');
 }
 
+/* ── 第 42 节：12 维集中式动作特征（行为等价收敛，供离线标定） ── */
+{
+  const TL42 = require('./tl_engine.js');
+  const W42 = TL42.W;
+  const KEYS42 = ['loot', 'recap', 'engKey', 'camp', 'threat', 'bomb',
+                  'flag', 'info', 'tempo', 'predict', 'belief', 'opening'];
+  const ctx42 = { hunger: 0, probe: 10, march: null };
+  const ai42 = new TL42.HeuristicAI('B', TL42.mulberry32(420), 0);
+  const lay42 = TL42.demoLayout();
+  const board42 = TL42.newState(lay42, 300).board;
+  const mk42 = (rev, clear, seed) => {
+    const st = TL42.newState(lay42, 300);
+    st.phase = 'PLAY'; st.currentSide = 'B'; st.dead = [];
+    const used = {};
+    for (const [c, s, r] of rev) {
+      st.cellPiece.set(c, TL42.P(s, r)); st.cellRevealed.set(c, true);
+      used[s + '|' + r] = (used[s + '|' + r] || 0) + 1;
+    }
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL42.PIECE_SETUP)
+      for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(TL42.P(s, r));
+    const rng = TL42.mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !board42.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    for (const c of (clear || [])) {
+      const p = st.cellPiece.get(c);
+      if (p && !st.cellRevealed.get(c)) { st.dead.push([p.side, p.rank]); st.cellPiece.set(c, null); }
+    }
+    return st;
+  };
+  const st42 = mk42([
+    ['2,3', 'B', '炸弹'], ['1,4', 'B', '司令'], ['3,4', 'R', '军长'],
+    ['0,5', 'B', '排长'], ['1,5', 'R', '工兵'], ['2,6', 'R', '地雷'],
+    ['1,7', 'B', '团长'], ['1,8', 'B', '工兵'], ['2,8', 'R', '工兵'],
+    ['3,8', 'R', '地雷'], ['0,0', 'R', '军旗'], ['4,11', 'B', '军旗'],
+  ], ['1,6', '2,5', '0,8', '0,9', '1,9', '2,9', '3,9', '0,4', '4,8'], 421);
+  const aEat42 = { kind: 'move', src: '0,5', dst: '1,5' };
+  const aCamp42 = { kind: 'move', src: '1,8', dst: '1,9' };
+  const aRev42 = { kind: 'reveal', target: '4,3' };
+
+  /* ① 集中权重表单点声明、默认关闭 */
+  delete require.cache[require.resolve('./tl_engine.js')];
+  const W42c = require('./tl_engine.js').W;
+  ok(W42c.FEAT_ON === 0 && W42c.FEAT_SHOW === 1
+     && Object.keys(W42c.FEAT).length === 12
+     && KEYS42.every(k => Number.isFinite(W42c.FEAT[k])),
+     '①12 维集中权重表已标定，FEAT_ON=0 / FEAT_SHOW=1（讲解不改决策）');
+
+  /* ② 特征键齐全、有限、有界；确定性 */
+  const fEat1 = ai42._actionFeatures(st42, 'B', aEat42, ctx42);
+  const fEat2 = ai42._actionFeatures(st42, 'B', aEat42, ctx42);
+  const fCamp42 = ai42._actionFeatures(st42, 'B', aCamp42, ctx42);
+  const fRev42 = ai42._actionFeatures(st42, 'B', aRev42, ctx42);
+  const allFin = [fEat1, fCamp42, fRev42].every(F =>
+    KEYS42.every(k => Number.isFinite(F[k]) && Math.abs(F[k]) <= 1.5));
+  ok(allFin && KEYS42.every(k => k in fEat1)
+     && KEYS42.every(k => Math.abs(fEat1[k] - fEat2[k]) < 1e-9),
+     '②12 维特征有界、有限且确定性（吃 ' + fEat1.loot.toFixed(2)
+     + ' / 进营工兵钥匙 ' + fCamp42.engKey.toFixed(2) + ' / 翻子信息 ' + fRev42.info.toFixed(2) + '）');
+
+  /* ③ 纯公开信息：调换暗格身份不改变任何特征 */
+  const hidden42 = [...st42.cellPiece].find(([c, p]) => p && !st42.cellRevealed.get(c));
+  const origPiece42 = st42.cellPiece.get(hidden42[0]);
+  st42.cellPiece.set(hidden42[0], TL42.P(origPiece42.side === 'R' ? 'B' : 'R', '司令'));
+  const fSwap42 = ai42._actionFeatures(st42, 'B', aEat42, ctx42);
+  st42.cellPiece.set(hidden42[0], origPiece42);
+  ok(KEYS42.every(k => Math.abs(fSwap42[k] - fEat1[k]) < 1e-9),
+     '③暗格真身调换后 12 维特征逐项不变（零开图）');
+
+  /* ④ 开关与线性合成：FEAT_ON=1 时精确加 W.FEAT·F */
+  const base42 = ai42._rootExtra(st42, 'B', aCamp42, ctx42);
+  const wCamp42 = W42.FEAT.camp;
+  W42.FEAT.camp = 100; W42.FEAT_ON = 1;
+  const on42 = ai42._rootExtra(st42, 'B', aCamp42, ctx42);
+  ok(Math.abs((on42 - base42) - 100 * fCamp42.camp) < 1e-6,
+     '④特征分线性合入 _rootExtra：+100×营位特征 ' + (100 * fCamp42.camp).toFixed(2));
+  W42.FEAT.camp = wCamp42; W42.FEAT_ON = 0;
+  const tch42 = ai42.explainAction(st42, 'B', aCamp42);
+  ok(Math.abs(ai42._rootExtra(st42, 'B', aCamp42, ctx42) - base42) < 1e-6
+     && tch42.principles.some(p => p.indexOf('特征贡献') >= 0),
+     '④教棋盘输出特征贡献 Top-3 且决策分零变化 →「' + tch42.principles.join(' / ') + '」');
+}
+
+/* ── 第 44 节：残局多世界采样（暗格 ≤10 按公开信念池抽 N 副一致世界） ── */
+{
+  const TL44 = require('./tl_engine.js');
+  const W44 = TL44.W;
+  delete require.cache[require.resolve('./tl_engine.js')];
+  const W44c = require('./tl_engine.js').W;
+  ok(W44c.END_MULTIWORLD_DARK === 10 && W44c.END_MULTIWORLD_N === 3,
+     '①残局多世界门槛 10 暗格 / 3 世界常量单点生效');
+
+  const lay44 = TL44.demoLayout(), b44 = TL44.newState(lay44, 300).board;
+  const mk44 = (rev, clear, seed, side) => {
+    const st = TL44.newState(lay44, 300);
+    st.phase = 'PLAY'; st.currentSide = side || 'B'; st.dead = [];
+    const used = {};
+    for (const [c, s, r] of rev) {
+      st.cellPiece.set(c, TL44.P(s, r)); st.cellRevealed.set(c, true);
+      used[s + '|' + r] = (used[s + '|' + r] || 0) + 1;
+    }
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL44.PIECE_SETUP)
+      for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(TL44.P(s, r));
+    const rng = TL44.mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !b44.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    for (const c of (clear || [])) {
+      const p = st.cellPiece.get(c);
+      if (p && !st.cellRevealed.get(c)) { st.dead.push([p.side, p.rank]); st.cellPiece.set(c, null); }
+    }
+    return st;
+  };
+  const F44 = [['0,0', 'R', '军旗'], ['4,11', 'B', '军旗']];
+  const cap44 = W44.AB_NODE_CAP, qcap44 = W44.QS_NODE_CAP;
+  const ai44 = new TL44.HeuristicAI('B', TL44.mulberry32(441), 0);
+  /* ② 残局：只留 6 个暗格，其余非营格清空 ⇒ 暗格 ≤10 走 3 世界并摊分预算 */
+  const clear44 = [...b44.cells].filter(c => !b44.campCells.has(c)
+    && !['0,6', '1,6', '2,6', '3,6', '4,6', '0,5'].includes(c));
+  const stEnd44 = mk44([['0,7', 'B', '军长'], ['3,4', 'R', '炸弹'], ...F44], clear44, 442, 'B');
+  let dark44 = 0;
+  for (const [c, p] of stEnd44.cellPiece) if (p && !stEnd44.cellRevealed.get(c)) dark44++;
+  ai44.choose(stEnd44);
+  ok(dark44 <= 10 && ai44._nodeCap === Math.max(80, Math.round(cap44 / 3))
+     && ai44._qnodeCap === Math.max(40, Math.round(qcap44 / 3)),
+     '②暗格 ' + dark44 + ' ≤10 ⇒ 3 世界摊分节点预算 ' + ai44._nodeCap + '/' + ai44._qnodeCap);
+  /* ③ 中局：暗格 >10 ⇒ 单世界、不摊分 */
+  const stMid44 = mk44([['0,7', 'B', '军长'], ['3,4', 'R', '炸弹'], ...F44],
+    ['0,6', '1,6', '2,6'], 443, 'B');
+  ai44.choose(stMid44);
+  ok(ai44._nodeCap === null && ai44._qnodeCap === null,
+     '③暗格 >10 ⇒ 单世界、节点预算不摊分');
+  /* ④ 多世界分位聚合确定性 */
+  ok(Math.abs(ai44._aggValues([10, 20, 30]) - 20) < 1e-9
+     && Math.abs(ai44._aggValues([5]) - 5) < 1e-9,
+     '④3 世界 q=0.25 分位聚合确定且单世界直通');
+  /* ⑤ 反偷看：暗格真身互换不改变公开信念池抽样世界 */
+  const aiW44 = new TL44.HeuristicAI('B', TL44.mulberry32(444), 0);
+  const w144 = aiW44._makeWorld(stEnd44);
+  const hid44 = [...stEnd44.cellPiece].find(([c, p]) => p && !stEnd44.cellRevealed.get(c));
+  const other44 = [...stEnd44.cellPiece].find(([c, p]) => p && !stEnd44.cellRevealed.get(c) && c !== hid44[0]);
+  const saveA = stEnd44.cellPiece.get(hid44[0]), saveB = stEnd44.cellPiece.get(other44[0]);
+  stEnd44.cellPiece.set(hid44[0], saveB); stEnd44.cellPiece.set(other44[0], saveA);
+  const aiW44b = new TL44.HeuristicAI('B', TL44.mulberry32(444), 0);
+  const w244 = aiW44b._makeWorld(stEnd44);
+  stEnd44.cellPiece.set(hid44[0], saveA); stEnd44.cellPiece.set(other44[0], saveB);
+  ok(w144 && w244 && w144.size === w244.size
+     && [...w144].every(([c, p]) => w244.get(c) && w244.get(c).side === p.side
+                        && w244.get(c).rank === p.rank),
+     '⑤暗格身份互换后抽样世界逐格一致（只读公开信念池）');
+}
+
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');
 process.exit(fail ? 1 : 0);
