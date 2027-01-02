@@ -3860,5 +3860,58 @@ TL.W.AB_TIME_MS = 1e9;
   ok(ai33.aiResignCheck(stI33, 'R') === true, '⑪子力大幅落后 + 后盘 ⇒ AI 主动认输');
 }
 
+
+/* ══════════ 34) 深度预算翻倍（多推理几步）：时间/节点常量 + 交互延迟冒烟 ══════════ */
+{
+  console.log('\n—— 第三十四轮：深度预算 800ms/4200 节点 ——');
+
+  /* ① 预算常量：多推理几步的两个主杠杆（唯一定义，勿重复键——W 重名后者覆盖前者）。
+   *    ⚠ 骨架顶部把 TL.W.AB_TIME_MS 拉到 1e9（确定性），故用干净模块副本验**声明值** */
+  const freshPath34 = require.resolve('./tl_engine.js');
+  delete require.cache[freshPath34];
+  const TL34 = require('./tl_engine.js');
+  ok(TL34.W.AB_TIME_MS === 800, '①AB_TIME_MS=800（340→800，交互上限 2s 内）');
+  ok(TL34.W.AB_NODE_CAP === 4200, '①AB_NODE_CAP=4200（2200→4200，时间预算下节点不先触顶）');
+  ok(TL34.W.ROOT_SAFE_CAPTURE_BIAS === 280, '①安全净赚吃子封顶 280（160→280，安全闸不变）');
+
+  /* ② 交互延迟冒烟：新预算下单步 choose 必须仍 < 2s（落子延迟上限），且产出合法动作 */
+  const lay34 = demoLayout();
+  const st34 = newState(lay34, 300);
+  initialSetup(st34, mulberry32(34));
+  st34.phase = 'PLAY';
+  const ai34 = new TL.HeuristicAI('R', mulberry32(341), 0);
+  const t34 = Date.now();
+  const act34 = ai34.choose(st34);
+  const ms34 = Date.now() - t34;
+  ok(act34 && act34.kind, '②首步 choose 产出合法动作（' + (act34 ? act34.kind : 'null') + '）');
+  ok(ms34 < 2000, '②新预算单步耗时 ' + ms34 + 'ms < 2000ms（交互上限）');
+
+  /* ③ 中局局面延迟冒烟（预算用满的重局面也必须 < 2s） */
+  const board34 = newState(lay34, 300).board;
+  const mk34 = (rev, seed) => {
+    const st = newState(lay34, 300);
+    st.phase = 'PLAY'; st.currentSide = 'R'; st.dead = [];
+    for (const c of st.board.cells) { st.cellPiece.set(c, null); st.cellRevealed.set(c, false); }
+    for (const [c, s, r] of rev) { st.cellPiece.set(c, P(s, r)); st.cellRevealed.set(c, true); }
+    const used = {};
+    for (const p of st.cellPiece.values()) if (p) used[p.side + '|' + p.rank] = (used[p.side + '|' + p.rank] || 0) + 1;
+    const pool = [];
+    for (const s of ['R', 'B']) for (const [r, n] of TL.PIECE_SETUP) for (let i = 0; i < n - (used[s + '|' + r] || 0); i++) pool.push(P(s, r));
+    const rng = mulberry32(seed);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let k = 0;
+    for (const c of st.board.cells) if (!st.cellPiece.get(c) && !board34.campCells.has(c)) st.cellPiece.set(c, pool[k++]);
+    return st;
+  };
+  const stM34 = mk34([['1,2', 'R', '师长'], ['2,3', 'R', '炸弹'], ['0,5', 'B', '军长'],
+                      ['3,7', 'B', '旅长'], ['0,0', 'B', '军旗'], ['4,11', 'R', '军旗']], 342);
+  const aiM34 = new TL.HeuristicAI('R', mulberry32(343), 0);
+  const tM34 = Date.now();
+  const actM34 = aiM34.choose(stM34);
+  const msM34 = Date.now() - tM34;
+  ok(actM34 && actM34.kind, '③中局 choose 产出合法动作');
+  ok(msM34 < 2000, '③中局单步耗时 ' + msM34 + 'ms < 2000ms');
+}
+
 console.log('\n通过 ' + pass + ' / ' + (pass + fail) + ' 项');
 process.exit(fail ? 1 : 0);
